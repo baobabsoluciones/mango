@@ -62,7 +62,7 @@ where :math:`s` is the selection pressure or rank pressure (usually 2), :math:`n
 
 This selection process is implemented in the method: :meth:`_rank_selection<mango_genetic.population.Population._rank_selection>`.
 
-The rank pressure is a parameter that can be set up in the configuration of the algorithm. The default value is 2. The name of the parameter is ``rank_pressure``.
+The rank pressure is a parameter that can be set up in the configuration of the algorithm. The default value is 2. To change it, use ``Rank(pressure=1.5)``.
 
 Order selection
 ~~~~~~~~~~~~~~~
@@ -103,7 +103,7 @@ Based on these formulas the worst individual should not have a selection probabi
 Tournament selection
 ~~~~~~~~~~~~~~~~~~~~
 
-In this selection process a group of size :math:`k` set by the parameter :attr:`_tournament_size<mango_genetic.population.Population._tournament_size>` is randomly selected from the population. The individual with the best fitness in this group is awarded a win in their tournament. Then the selection probability is calculated based on the amount of wins each individual has and the total number of tournaments. The selection probability is calculated as:
+In this selection process a group of size :math:`k` set by the parameter ``size`` of ``Tournament`` is randomly selected from the population. The individual with the best fitness in this group is awarded a win in their tournament. Then the selection probability is calculated based on the amount of wins each individual has and the total number of tournaments. The selection probability is calculated as:
 
 .. math::
     p_i = \frac{w_i}{\sum_{j=1}^{n} w_j}
@@ -115,7 +115,7 @@ where :math:`w_i` is the number of wins of the individual :math:`i` and :math:`n
 
 This selection process is implemented in the method: :meth:`_tournament_selection<mango_genetic.population.Population._tournament_selection>`.
 
-To select this selection process the parameter :attr:`selection` in the config has to be set up to be ``tournament``.
+To use this selection process, set the parameter ``selection`` of the configuration to ``Tournament(size=2)`` or ``"tournament"``.
 
 Boltzmann selection
 ~~~~~~~~~~~~~~~~~~~

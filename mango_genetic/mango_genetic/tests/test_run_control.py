@@ -39,9 +39,9 @@ class TestSeed(TestCase):
                     changes = {
                         "encoding": encoding,
                         "replacement": replacement,
-                        "gene_min_value": 0,
-                        "gene_max_value": 1 if encoding == "binary" else 9,
-                        "gene_length": 30,
+                        "lower": 0,
+                        "upper": 1 if encoding == "binary" else 9,
+                        "length": 30,
                         "seed": 0,
                     }
                     expected = run_population(**changes)
@@ -66,14 +66,12 @@ class TestSeed(TestCase):
         self.assertEqual((random.random(), np.random.random()), expected)
 
     def test_without_seed_the_global_generators_are_used(self):
-        for seed in [None, -1]:
-            with self.subTest(seed=seed):
-                results = []
-                for _ in range(2):
-                    random.seed(5)
-                    np.random.seed(5)
-                    results.append(get_genes(run_population(seed=seed)))
-                np.testing.assert_array_equal(*results)
+        results = []
+        for _ in range(2):
+            random.seed(5)
+            np.random.seed(5)
+            results.append(get_genes(run_population()))
+        np.testing.assert_array_equal(*results)
 
 
 class TestStopConditions(TestCase):
@@ -104,7 +102,7 @@ class TestStopConditions(TestCase):
         fitness = [ind.fitness for ind in population.population]
         self.assertEqual(population.best.fitness, min(fitness))
         genes = get_genes(population)
-        population._time_limit = 0
+        population.config = build_config(seed=1, crossover="blend")
         population.continue_running(0)
         self.assertEqual(population.stop_reason, "max_generations")
         self.assertLess(population.best.fitness, min(map(sphere, genes)))
@@ -119,7 +117,7 @@ class TestStopConditions(TestCase):
                     seed=1,
                     crossover="blend",
                     max_stagnation=4,
-                    optimization_objective=objective,
+                    objective=objective,
                 )
                 self.assertEqual(population.stop_reason, "stagnation")
                 self.assertEqual(population.generation, 5)
@@ -141,6 +139,7 @@ class TestStopConditions(TestCase):
     def test_invalid_values_are_rejected(self):
         for name, value in [
             ("seed", "abc"),
+            ("seed", -1),
             ("time_limit", -1),
             ("max_stagnation", 1.5),
             ("offspring_size", 0),

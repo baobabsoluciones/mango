@@ -8,12 +8,13 @@ and this project adheres to `Semantic Versioning <https://semver.org/spec/v2.0.0
 
 Added
 -----
-- ``crossover``, ``mutation`` and ``repair`` arguments in ``Population`` to use functions defined by the user
-- ``local_search`` argument in ``Population`` to improve the best individuals of each generation, controlled with the parameters ``local_search_size`` and ``local_search_interval``
-- ``gene_min_value`` and ``gene_max_value`` can have a different value for each gene
+- ``GeneticConfig``, to define the configuration from Python or from a TOML file. Each operator is an object with its own parameters
+- ``crossover``, ``mutation`` and ``repair`` can be functions defined by the user
+- ``local_search`` parameter to improve the best individuals of each generation, controlled with the ``size`` and ``interval`` of ``LocalSearch``
+- The bounds can have a different value for each gene
 - ``Problem.calculate_violation`` to define constraints without adding penalties to the fitness. The individuals have the attributes ``violation`` and ``is_feasible``
-- Several objectives with NSGA-II: ``optimization_objective`` can have one value for each objective, and the solutions are in ``Population.pareto_front``
-- ``sbx`` crossover and ``polynomial`` mutation for the ``real`` encoding, with the parameters ``sbx_eta``, ``real_mutation`` and ``polynomial_eta``
+- Several objectives with NSGA-II: ``objective`` can have one value for each objective, and the solutions are in ``Population.pareto_front``
+- ``sbx`` crossover and ``polynomial`` mutation for the ``real`` encoding, with the classes ``SBX`` and ``Polynomial``
 - ``Population.history`` with the state of the population after each generation, and log messages controlled with the parameter ``log_interval``
 - ``permutation`` encoding, with the crossovers ``ox`` and ``pmx`` and the mutations ``swap``, ``insertion`` and ``inversion``
 - ``avoid_duplicates`` parameter to discard the offspring with the same genes as another individual
@@ -41,16 +42,21 @@ Fixed
 
 Changed
 -------
+- **Breaking**: ``GeneticConfig`` replaces ``GeneticBaseConfig``, and some parameters have a new name. The documentation of the configuration has a table with the old and new ones
 - ``run`` and ``continue_running`` no longer raise ``GeneticDiversity`` when the population converges: they finish and set ``stop_reason`` to ``diversity``
-- Optional parameters with an invalid value now raise a ``ValueError`` instead of being ignored
+- Parameters with an invalid value, or that can not be used together, raise a ``ValueError`` when the configuration is created
 - Selection and crossover are faster, between 3 and 7 times in runs with a cheap fitness function
 - An individual only keeps its parents until it becomes a parent itself, to not keep all its ancestors in memory. ``parents_idx`` is always available
-- A ``gene_min_value`` greater than ``gene_max_value`` now raises a ``ValueError``
-- ``tournament_size`` has to be between 1 and ``population_size``
+- A lower bound greater than the upper one now raises a ``ValueError``
+- The size of the tournament has to be between 1 and ``population_size``
 - ``offspring_size`` is now respected (it was ignored). If it is not set it is still equal to ``population_size``. With ``only-offspring`` replacement it can not be smaller than ``population_size``
-- An individual receives at most ``gene_length`` mutations per generation
-- The ``categorical`` encoding, which was never implemented, is now rejected when the configuration is loaded
+- An individual receives at most as many mutations as genes per generation
 - Results obtained with a fixed random seed can differ from previous versions
+
+Removed
+-------
+- **Breaking**: ``GeneticBaseConfig``, the ``.cfg`` files and ``ConfigurationError``
+- The ``categorical`` encoding and the ``morphology`` crossover, which were never implemented
 
 [1.0.3] - 2026-10-27
 --------------------

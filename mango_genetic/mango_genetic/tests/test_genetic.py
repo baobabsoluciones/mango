@@ -13,7 +13,7 @@ from mango.benchmark.optimization import (
 from mango.benchmark.optimization import bukin_function_6
 from mango.benchmark.optimization import dolan_function_no2
 
-from mango_genetic.config import GeneticBaseConfig
+from mango_genetic.config import GeneticConfig
 from mango_genetic.individual import Individual
 from mango_genetic.population import Population
 from mango_genetic.problem import Problem
@@ -29,7 +29,7 @@ class TestIndividual(TestCase):
         pass
 
     def test_individual(self):
-        config = GeneticBaseConfig(normalize_path("./data/test_ackley.cfg"))
+        config = GeneticConfig.from_toml(normalize_path("./data/test_ackley.toml"))
         individual = Individual(config=config)
         self.assertEqual(individual.encoding, "real")
         self.assertEqual(individual.min_bound, -32.768)
@@ -41,7 +41,7 @@ class TestIndividual(TestCase):
         self.assertEqual(individual.idx, 0)
 
     def test_create_random_individual(self):
-        config = GeneticBaseConfig(normalize_path("./data/test_ackley.cfg"))
+        config = GeneticConfig.from_toml(normalize_path("./data/test_ackley.toml"))
         individual = Individual.create_random_individual(1, config)
         self.assertEqual(individual.encoding, "real")
         self.assertEqual(individual.min_bound, -32.768)
@@ -54,7 +54,7 @@ class TestIndividual(TestCase):
         self.assertIsNotNone(individual._hash)
 
     def test_mutate_individual(self):
-        config = GeneticBaseConfig(normalize_path("./data/test_ackley.cfg"))
+        config = GeneticConfig.from_toml(normalize_path("./data/test_ackley.toml"))
         individual = Individual.create_random_individual(1, config)
         old_individual = individual.copy()
         old_hash = individual._hash
@@ -73,7 +73,7 @@ class TestBaseGeneticAlgorithms(TestCase):
     def test_ackley(self):
         seed(42)
         np.random.seed(42)
-        config = GeneticBaseConfig(normalize_path("./data/test_ackley.cfg"))
+        config = GeneticConfig.from_toml(normalize_path("./data/test_ackley.toml"))
         population = Population(config, ackley)
         population.run()
         best_idx = 15016
@@ -84,7 +84,7 @@ class TestBaseGeneticAlgorithms(TestCase):
     def test_bukin(self):
         seed(23)
         np.random.seed(23)
-        config = GeneticBaseConfig(normalize_path("./data/test_bukin.cfg"))
+        config = GeneticConfig.from_toml(normalize_path("./data/test_bukin.toml"))
         population = Population(config, bukin_function_6)
         population.run()
 
@@ -97,7 +97,7 @@ class TestBaseGeneticAlgorithms(TestCase):
     def test_continue_running(self):
         seed(34)
         np.random.seed(34)
-        config = GeneticBaseConfig(normalize_path("./data/test_schwefel.cfg"))
+        config = GeneticConfig.from_toml(normalize_path("./data/test_schwefel.toml"))
 
         population = Population(config, schwefel)
         population.run()
@@ -145,7 +145,9 @@ class TestBaseGeneticAlgorithms(TestCase):
     def test_cross_in_tray(self):
         seed(33)
         np.random.seed(33)
-        config = GeneticBaseConfig(normalize_path("./data/test_cross_in_tray.cfg"))
+        config = GeneticConfig.from_toml(
+            normalize_path("./data/test_cross_in_tray.toml")
+        )
         population = Population(config, cross_in_tray)
         population.run()
 
@@ -165,7 +167,9 @@ class TestBaseGeneticAlgorithms(TestCase):
 
         seed(38)
         np.random.seed(38)
-        config = GeneticBaseConfig(normalize_path("./data/test_custom_problem.cfg"))
+        config = GeneticConfig.from_toml(
+            normalize_path("./data/test_custom_problem.toml")
+        )
         problem = CustomProblem()
 
         population = Population(config, problem)
@@ -182,7 +186,7 @@ class TestBaseGeneticAlgorithms(TestCase):
     def test_rastrigin_20d(self):
         seed(25)
         np.random.seed(25)
-        config = GeneticBaseConfig(normalize_path("./data/test_rastrigin.cfg"))
+        config = GeneticConfig.from_toml(normalize_path("./data/test_rastrigin.toml"))
 
         population = Population(config, rastrigin)
         population.run()
@@ -218,8 +222,8 @@ class TestInvertedFunctionsGenetic(TestCase):
     def test_inverted_griewank(self):
         seed(2)
         np.random.seed(2)
-        config = GeneticBaseConfig(
-            normalize_path("./data/test_inverted_griewank_10d.cfg")
+        config = GeneticConfig.from_toml(
+            normalize_path("./data/test_inverted_griewank_10d.toml")
         )
         population = Population(config, inverted_griewank)
         population.run()
@@ -273,7 +277,7 @@ class TestBiggerComplexGenetic(TestCase):
     def test_bigger_genomes(self):
         seed(100)
         np.random.seed(100)
-        config = GeneticBaseConfig(normalize_path("./data/test_levy.cfg"))
+        config = GeneticConfig.from_toml(normalize_path("./data/test_levy.toml"))
 
         population = Population(config, levy)
         population.run()

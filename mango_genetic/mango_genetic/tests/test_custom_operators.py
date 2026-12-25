@@ -3,14 +3,13 @@ from unittest import TestCase
 import numpy as np
 
 from mango_genetic.population import Population
-from mango_genetic.shared.exceptions import ConfigurationError
 from mango_genetic.tests.test_operators import build_config, sphere
 from mango_genetic.tests.test_permutation import (
     build_permutation_config,
     distance_to_sorted,
 )
 
-BINARY = {"encoding": "binary", "gene_min_value": 0, "gene_max_value": 1}
+BINARY = {"encoding": "binary", "lower": 0, "upper": 1}
 
 
 def average(first, second, random):
@@ -32,8 +31,8 @@ def keep_three(genes):
     return genes
 
 
-def run_population(config, evaluator=sphere, **functions):
-    population = Population(config, evaluator, **functions)
+def run_population(config, evaluator=sphere, initial_solutions=None):
+    population = Population(config, evaluator, initial_solutions)
     population.run()
     return population
 
@@ -54,8 +53,8 @@ class TestCustomOperators(TestCase):
 
         for crossover in [one, several, matrix, generator]:
             with self.subTest(crossover=crossover.__name__):
-                config = build_config(seed=1, mutation_base_rate=0)
-                population = Population(config, sphere, crossover=crossover)
+                config = build_config(seed=1, rate=0, crossover=crossover)
+                population = Population(config, sphere)
                 population.init_population()
                 population.update_population()
                 population.selection()
@@ -66,13 +65,12 @@ class TestCustomOperators(TestCase):
                     self.assertTrue(np.all(child.genes >= np.min(parents, axis=0)))
                     self.assertTrue(np.all(child.genes <= np.max(parents, axis=0)))
 
-    def test_crossover_replaces_the_one_of_the_configuration(self):
+    def test_crossover_works_with_every_encoding(self):
         def keep_first(first, second, random):
             return first
 
-        config = build_permutation_config(crossover="mask", seed=1)
-        self.assertRaises(ConfigurationError, Population, config, distance_to_sorted)
-        population = run_population(config, distance_to_sorted, crossover=keep_first)
+        config = build_permutation_config(keep_first, seed=1)
+        population = run_population(config, distance_to_sorted)
         self.assertLess(
             population.best.fitness,
             run_population(
@@ -88,9 +86,8 @@ class TestCustomOperators(TestCase):
             return children
 
         population = Population(
-            build_config(seed=1),
+            build_config(seed=1, crossover=destroy),
             sphere,
-            crossover=destroy,
             initial_solutions=[[1] * 10],
         )
         population.init_population()
@@ -114,11 +111,11 @@ class TestCustomOperators(TestCase):
                 population = run_population(
                     build_config(
                         seed=1,
-                        mutation_base_rate=rate,
+                        rate=rate,
                         population_size=50,
                         max_generations=40,
-                    ),
-                    mutation=mutation,
+                        mutation=mutation,
+                    )
                 )
                 children = 50 * (population.generation - 1)
                 self.assertAlmostEqual(len(calls) / children, rate, delta=0.05)
@@ -132,18 +129,16 @@ class TestCustomOperators(TestCase):
             return float(genes @ weights)
 
         population = run_population(
-            build_config(seed=1, **BINARY),
+            build_config(seed=1, mutation=exchange, repair=keep_three, **BINARY),
             evaluate,
             initial_solutions=[[1] * 10],
-            mutation=exchange,
-            repair=keep_three,
         )
         self.assertEqual(set(evaluated), {3})
         self.assertEqual(population.best.fitness, 0 + 1 + 2)
 
     def test_values_out_of_the_bounds_are_moved_to_the_bound(self):
         population = run_population(
-            build_config(seed=1), mutation=lambda genes, random: genes + 100
+            build_config(seed=1, mutation=lambda genes, random: genes + 100)
         )
         for individual in population.population:
             self.assertLessEqual(individual.genes.max(), 5)
@@ -151,23 +146,23 @@ class TestCustomOperators(TestCase):
     def test_results_can_be_reproduced(self):
         results = [
             run_population(
-                build_config(seed=7),
-                crossover=average,
-                mutation=lambda genes, random: genes + random.normal(0, 0.1, 10),
+                build_config(
+                    seed=7,
+                    crossover=average,
+                    mutation=lambda genes, random: genes + random.normal(0, 0.1, 10),
+                )
             ).best.genes
             for _ in range(2)
         ]
         np.testing.assert_array_equal(*results)
 
     def test_wrong_results_are_rejected(self):
-        real, integer = build_config(seed=1), build_config(seed=1, encoding="integer")
-        permutation = build_permutation_config(seed=1)
-        for name, config, result in [
-            ("nothing", real, None),
-            ("wrong length", real, np.zeros(9)),
-            ("not finite", real, np.full(10, np.nan)),
-            ("decimals", integer, np.full(10, 0.5)),
-            ("not a permutation", permutation, np.zeros(10)),
+        for name, encoding, result in [
+            ("nothing", "real", None),
+            ("wrong length", "real", np.zeros(9)),
+            ("not finite", "real", np.full(10, np.nan)),
+            ("decimals", "integer", np.full(10, 0.5)),
+            ("not a permutation", "permutation", np.zeros(10)),
         ]:
             for functions in [
                 {"crossover": lambda first, second, random: result},
@@ -175,12 +170,18 @@ class TestCustomOperators(TestCase):
                 {"repair": lambda genes: result},
             ]:
                 with self.subTest(result=name, function=list(functions)[0]):
+                    crossover = "ox" if encoding == "permutation" else "mask"
+                    config = build_config(
+                        seed=1,
+                        encoding=encoding,
+                        **{"crossover": crossover, **functions},
+                    )
                     with self.assertRaises(ValueError) as context:
-                        run_population(config, **functions)
+                        run_population(config)
                     self.assertIn(list(functions)[0], str(context.exception))
 
     def test_crossover_without_children_is_rejected(self):
         with self.assertRaises(ValueError):
             run_population(
-                build_config(seed=1), crossover=lambda first, second, random: []
+                build_config(seed=1, crossover=lambda first, second, random: [])
             )

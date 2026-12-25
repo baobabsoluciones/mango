@@ -2,6 +2,7 @@ from unittest import TestCase
 
 import numpy as np
 
+from mango_genetic.config import LocalSearch
 from mango_genetic.population import Population
 from mango_genetic.tests.test_operators import build_config, sphere
 
@@ -18,10 +19,8 @@ def negative_sphere(genes):
     return -sphere(genes)
 
 
-def run_population(evaluator=sphere, functions=None, **changes):
-    population = Population(
-        build_config(**{"seed": 1, **changes}), evaluator, **(functions or {})
-    )
+def run_population(evaluator=sphere, **changes):
+    population = Population(build_config(**{"seed": 1, **changes}), evaluator)
     population.run()
     return population
 
@@ -44,16 +43,16 @@ class TestLocalSearch(TestCase):
             with self.subTest(objective=objective):
                 plain, improved = [
                     run_population(
-                        evaluator, functions, optimization_objective=objective
+                        evaluator, objective=objective, local_search=local_search
                     ).best.fitness
                     * sign
-                    for functions in [{}, {"local_search": halve}]
+                    for local_search in [None, halve]
                 ]
                 self.assertLess(improved, plain / 100)
 
     def test_worse_results_are_ignored(self):
         plain = run_population()
-        spoiled = run_population(functions={"local_search": spoil})
+        spoiled = run_population(local_search=spoil)
         np.testing.assert_array_equal(
             [ind.genes for ind in plain.population],
             [ind.genes for ind in spoiled.population],
@@ -63,16 +62,15 @@ class TestLocalSearch(TestCase):
         for objective in ["min", "max"]:
             with self.subTest(objective=objective):
                 population = run_population(
-                    functions={"local_search": halve},
-                    optimization_objective=objective,
-                    local_search_size=5,
+                    local_search=LocalSearch(function=halve, size=5),
+                    objective=objective,
                 )
                 for individual in [population.best, *population.population]:
                     self.assertEqual(individual.fitness, sphere(individual.genes))
 
     def test_size_and_interval(self):
         for size, interval, expected in [
-            (None, None, 1 + 20),
+            (1, 1, 1 + 20),
             (3, 1, 3 * (1 + 20)),
             (2, 5, 2 * (1 + 4)),
             (100, 20, 20 * (1 + 1)),
@@ -80,10 +78,10 @@ class TestLocalSearch(TestCase):
             with self.subTest(size=size, interval=interval):
                 search = CountedSearch()
                 run_population(
-                    functions={"local_search": search},
+                    local_search=LocalSearch(
+                        function=search, size=size, interval=interval
+                    ),
                     avoid_duplicates=True,
-                    local_search_size=size,
-                    local_search_interval=interval,
                 )
                 self.assertEqual(len(search.genes), expected)
 
@@ -93,11 +91,11 @@ class TestLocalSearch(TestCase):
                 search = CountedSearch()
                 config = build_config(
                     seed=1,
-                    optimization_objective=objective,
+                    objective=objective,
                     max_generations=0,
-                    local_search_size=4,
+                    local_search=LocalSearch(function=search, size=4),
                 )
-                population = Population(config, sphere, local_search=search)
+                population = Population(config, sphere)
                 population.run()
                 fitness = sorted(
                     (ind.fitness for ind in population.population),
@@ -110,9 +108,7 @@ class TestLocalSearch(TestCase):
             genes[0] = 1
             return genes
 
-        population = run_population(
-            functions={"local_search": halve, "repair": first_gene_is_one}
-        )
+        population = run_population(local_search=halve, repair=first_gene_is_one)
         for individual in population.population:
             self.assertEqual(individual.genes[0], 1)
         self.assertGreaterEqual(population.best.fitness, 1)
@@ -120,7 +116,7 @@ class TestLocalSearch(TestCase):
     def test_several_processes_give_the_same_result(self):
         results = [
             run_population(
-                functions={"local_search": halve}, workers=workers, local_search_size=6
+                local_search=LocalSearch(function=halve, size=6), workers=workers
             )
             for workers in [1, 2]
         ]
@@ -129,9 +125,9 @@ class TestLocalSearch(TestCase):
         )
 
     def test_wrong_values_are_rejected(self):
-        for changes in [{"local_search_size": 0}, {"local_search_interval": 0}]:
+        for changes in [{"size": 0}, {"interval": 0}]:
             with self.subTest(**changes):
-                self.assertRaises(ValueError, build_config, **changes)
+                self.assertRaises(ValueError, LocalSearch, function=halve, **changes)
         with self.assertRaises(ValueError) as context:
-            run_population(functions={"local_search": lambda genes: genes[:3]})
+            run_population(local_search=lambda genes: genes[:3])
         self.assertIn("local search", str(context.exception))

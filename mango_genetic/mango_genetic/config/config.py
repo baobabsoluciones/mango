@@ -1,287 +1,335 @@
-from configparser import ConfigParser
-from typing import Union
+import tomllib
+from os import PathLike
+from typing import Annotated, Any, Callable, Literal, Optional, Tuple, Union
 
-import numpy as np
-from mango.config import BaseConfig, ConfigParameter
-
-from mango_genetic.const import (
-    INDIVIDUAL_ENCODINGS,
-    SELECTION_METHODS,
-    CROSSOVER_METHODS,
-    REPLACEMENT_METHODS,
-    MUTATION_CONTROL_METHODS,
-    PERMUTATION_MUTATION_METHODS,
-    REAL_MUTATION_METHODS,
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    model_validator,
 )
 
+from mango_genetic.config.encodings import Binary, Integer, Permutation, Real
+from mango_genetic.config.operators import (
+    OX,
+    PMX,
+    SBX,
+    Blend,
+    CustomCrossover,
+    CustomMutation,
+    Elitism,
+    Flat,
+    Flip,
+    Gaussian,
+    Insertion,
+    Inversion,
+    Linear,
+    LocalSearch,
+    Mask,
+    OneSplit,
+    Order,
+    Polynomial,
+    RandomSelection,
+    Rank,
+    Roulette,
+    Swap,
+    Tournament,
+    TwoSplit,
+    Uniform,
+)
 
-class BoundParameter(ConfigParameter):
+DEFAULT_MUTATIONS = {
+    "real": Uniform,
+    "integer": Uniform,
+    "binary": Flip,
+    "permutation": Inversion,
+}
+
+
+def _accept_shortcuts(custom: Optional[type] = None) -> BeforeValidator:
     """
-    Parameter with a bound of the genes: one value, or a list with one for each gene.
+    Create a validator that allows shorter ways to choose an operator.
 
-    :param name: Name of the parameter
-    :type name: str
-    """
+    A name or a class are the operator with its default parameters. A function is the
+    operator defined by the user, if there is one.
 
-    def __init__(self, name: str):
-        super().__init__(name, float)
-
-    def parse(
-        self, section: str, config_parser: ConfigParser
-    ) -> Union[float, np.ndarray]:
-        """
-        Read the values of the parameter, separated by spaces or line breaks.
-
-        :param section: Section name in the configuration file
-        :type section: str
-        :param config_parser: Parser with the content of the file
-        :type config_parser: ConfigParser
-        :return: A number if there is only one value, or a read-only array
-        :rtype: Union[float, numpy.ndarray]
-        :raises ValueError: If any of the values is not a number
-        """
-        values = config_parser.get(section, self.name).split()
-        if len(values) <= 1:
-            return super().parse(section, config_parser)
-        try:
-            bounds = np.array([float(value) for value in values])
-        except ValueError as error:
-            raise ValueError(
-                f"The value for config parameter {self.name} is not valid. {error}"
-            ) from error
-        bounds.setflags(write=False)
-        return bounds
-
-
-class ObjectiveParameter(ConfigParameter):
-    """
-    Parameter with the direction of the optimization, or a list with one for each
-    objective.
-
-    :param name: Name of the parameter
-    :type name: str
-    """
-
-    def __init__(self, name: str):
-        super().__init__(name, str, validate=["max", "min"])
-
-    def parse(self, section: str, config_parser: ConfigParser) -> Union[str, tuple]:
-        """
-        Read the directions of the objectives, separated by spaces.
-
-        :param section: Section name in the configuration file
-        :type section: str
-        :param config_parser: Parser with the content of the file
-        :type config_parser: ConfigParser
-        :return: The direction if there is only one objective, or a tuple with the
-            direction of each objective
-        :rtype: Union[str, tuple]
-        :raises ValueError: If any of the values is not max or min
-        """
-        values = config_parser.get(section, self.name).split()
-        if len(values) <= 1:
-            return super().parse(section, config_parser)
-        for value in values:
-            if value not in self.validate:
-                raise ValueError(
-                    f"The value for config parameter {self.name} is not valid. "
-                    f"Each objective must be one of the following: {self.validate}"
-                )
-        return tuple(values)
-
-
-class GeneticBaseConfig(BaseConfig):
-    """
-    Configuration class for genetic algorithm parameters.
-
-    This class extends BaseConfig to provide configuration management for genetic
-    algorithms. It defines all the necessary parameters for population initialization,
-    selection methods, crossover operations, mutation strategies, and replacement
-    mechanisms.
-
-    The configuration is organized into logical groups:
-    - main: Core algorithm parameters (population size, generations, objectives)
-    - individual: Individual encoding and gene parameters
-    - selection: Selection method specific parameters
-    - crossover: Crossover operation parameters
-    - mutation: Mutation strategy parameters
-    - local_search: When the local search is applied, and to how many individuals
-
-    :param filename: Path to the configuration file
-    :type filename: str
+    :param custom: Class of the operator defined by the user
+    :type custom: type, optional
+    :return: The validator
+    :rtype: BeforeValidator
     """
 
-    __params = {
-        "main": [
-            ConfigParameter("population_size", int, 100),
-            ConfigParameter("max_generations", int, 500),
-            ObjectiveParameter("optimization_objective"),
-            ConfigParameter("selection", str, validate=SELECTION_METHODS),
-            ConfigParameter("crossover", str, validate=CROSSOVER_METHODS),
-            ConfigParameter("replacement", str, validate=REPLACEMENT_METHODS),
-            ConfigParameter(
-                "mutation_control",
-                str,
-                validate=MUTATION_CONTROL_METHODS,
-                default="none",
-            ),
-            ConfigParameter(
-                "mutation_base_rate",
-                float,
-                0.1,
-                min_value=0,
-                max_value=1,
-            ),
-            ConfigParameter("seed", int, -1, required=False),
-            ConfigParameter("time_limit", float, 0.0, required=False, min_value=0),
-            ConfigParameter("max_stagnation", int, 0, required=False, min_value=0),
-            ConfigParameter("workers", int, 1, required=False, min_value=1),
-            ConfigParameter("avoid_duplicates", bool, False, required=False),
-            ConfigParameter("log_interval", int, 0, required=False, min_value=0),
-        ],
-        "individual": [
-            ConfigParameter("encoding", str, validate=INDIVIDUAL_ENCODINGS),
-            ConfigParameter("gene_length", int, default=0),
-            BoundParameter("gene_min_value"),
-            BoundParameter("gene_max_value"),
-        ],
-        "selection": [
-            ConfigParameter("elitism_size", int, 20),
-            ConfigParameter("tournament_size", int, 2),
-            ConfigParameter(
-                "rank_pressure",
-                float,
-                2.0,
-                min_value=1.0,
-                max_value=2.0,
-            ),
-        ],
-        "crossover": [
-            ConfigParameter("offspring_size", int, 100, required=False, min_value=1),
-            ConfigParameter("blend_expansion", float, 0.1),
-            ConfigParameter("sbx_eta", float, 15.0, required=False, min_value=0),
-        ],
-        "mutation": [
-            ConfigParameter("generation_adaptative", int, default=10),
-            ConfigParameter(
-                "permutation_mutation",
-                str,
-                default="inversion",
-                validate=PERMUTATION_MUTATION_METHODS,
-                required=False,
-            ),
-            ConfigParameter(
-                "real_mutation",
-                str,
-                default="uniform",
-                validate=REAL_MUTATION_METHODS,
-                required=False,
-            ),
-            ConfigParameter("polynomial_eta", float, 20.0, required=False, min_value=0),
-        ],
-        "local_search": [
-            ConfigParameter("local_search_size", int, 1, required=False, min_value=1),
-            ConfigParameter(
-                "local_search_interval", int, 1, required=False, min_value=1
-            ),
-        ],
-    }
+    def convert(value: Any) -> Any:
+        if isinstance(value, str):
+            return {"type": value}
+        if isinstance(value, type) and issubclass(value, BaseModel):
+            return value()
+        if custom is not None and callable(value):
+            return custom(function=value)
+        return value
 
-    def __init__(self, filename):
+    return BeforeValidator(convert)
+
+
+Direction = Literal["min", "max"]
+AnyEncoding = Annotated[
+    Union[Real, Integer, Binary, Permutation], Field(discriminator="type")
+]
+AnySelection = Annotated[
+    Union[RandomSelection, Elitism, Rank, Order, Roulette, Tournament],
+    Field(discriminator="type"),
+    _accept_shortcuts(),
+]
+AnyCrossover = Annotated[
+    Union[
+        OneSplit,
+        TwoSplit,
+        Mask,
+        Linear,
+        Flat,
+        Blend,
+        Gaussian,
+        SBX,
+        OX,
+        PMX,
+        CustomCrossover,
+    ],
+    Field(discriminator="type"),
+    _accept_shortcuts(CustomCrossover),
+]
+AnyMutation = Annotated[
+    Union[Uniform, Polynomial, Flip, Swap, Insertion, Inversion, CustomMutation],
+    Field(discriminator="type"),
+    _accept_shortcuts(CustomMutation),
+]
+
+
+class GeneticConfig(BaseModel):
+    """
+    Configuration of a genetic algorithm.
+
+    The operators are objects with their own parameters. If the default ones are enough,
+    their name can be used instead, such as ``crossover="mask"``. A function can be used
+    as crossover, mutation, repair or local search.
+
+    :param objective: Direction of the optimization, ``min`` or ``max``. With several
+        objectives, a sequence with the direction of each of them
+    :type objective: Union[str, Sequence[str]]
+    :param encoding: Type, number and bounds of the genes
+    :type encoding: Union[Real, Integer, Binary, Permutation]
+    :param crossover: How the children are created from their parents
+    :type crossover: Union[Operator, str, Callable]
+    :param mutation: How the children are changed. The default one depends on the
+        encoding: ``Uniform``, ``Flip`` or ``Inversion``
+    :type mutation: Union[Mutation, str, Callable], optional
+    :param selection: How the parents are selected
+    :type selection: Union[Selection, str]
+    :param replacement: Which individuals survive: ``elitist``, ``elitist-stochastic``,
+        ``random`` or ``only-offspring``
+    :type replacement: str
+    :param population_size: Number of individuals of the population
+    :type population_size: int
+    :param offspring_size: Number of children of each generation, population_size by
+        default
+    :type offspring_size: int, optional
+    :param avoid_duplicates: If the children with the same genes as another individual
+        are discarded
+    :type avoid_duplicates: bool
+    :param repair: Function that receives the genes of an individual and returns valid
+        ones. It is applied to every solution before calculating its fitness
+    :type repair: Callable, optional
+    :param local_search: Function that improves a solution, or object with the function
+        and its parameters
+    :type local_search: Union[LocalSearch, Callable], optional
+    :param max_generations: Maximum number of generations
+    :type max_generations: int
+    :param time_limit: Maximum time of each run, in seconds
+    :type time_limit: float, optional
+    :param max_stagnation: Generations in a row without improving the best solution
+        after which the algorithm stops
+    :type max_stagnation: int, optional
+    :param seed: Seed of the random numbers, to be able to reproduce the results. By
+        default the global generators are used
+    :type seed: int, optional
+    :param workers: Number of processes used to calculate the fitness
+    :type workers: int
+    :param log_interval: Generations between two log messages. By default, only the
+        start and the end are logged
+    :type log_interval: int, optional
+
+    Raises:
+        ValidationError: If any value, or the combination of some of them, is not valid.
+            It is a subclass of ValueError
+
+    Example:
+        >>> config = GeneticConfig(
+        ...     objective="min",
+        ...     encoding=Real(length=10, lower=-5, upper=5),
+        ...     crossover=SBX(eta=15),
+        ...     mutation=Polynomial(rate=0.3),
+        ... )
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    objective: Union[Direction, Annotated[Tuple[Direction, ...], Field(min_length=2)]]
+    encoding: AnyEncoding
+    crossover: AnyCrossover
+    mutation: Optional[AnyMutation] = None
+    selection: AnySelection = Tournament()
+    replacement: Literal[
+        "elitist", "elitist-stochastic", "random", "only-offspring"
+    ] = "elitist"
+    population_size: int = Field(100, ge=2)
+    offspring_size: Optional[int] = Field(None, ge=1)
+    avoid_duplicates: bool = False
+    repair: Optional[Callable] = None
+    local_search: Annotated[
+        Optional[LocalSearch],
+        BeforeValidator(
+            lambda value: (LocalSearch(function=value) if callable(value) else value)
+        ),
+    ] = None
+    max_generations: int = Field(500, ge=0)
+    time_limit: Optional[float] = Field(None, gt=0)
+    max_stagnation: Optional[int] = Field(None, ge=1)
+    seed: Optional[int] = Field(None, ge=0, lt=2**32)
+    workers: int = Field(1, ge=1)
+    log_interval: Optional[int] = Field(None, ge=1)
+
+    @classmethod
+    def from_toml(cls, path: Union[str, PathLike], **changes) -> "GeneticConfig":
         """
-        Initialize the genetic algorithm configuration.
+        Create the configuration from a TOML file.
 
-        Loads configuration parameters from the specified file and validates
-        them according to the defined parameter schema.
+        :param path: Path to the file
+        :type path: Union[str, PathLike]
+        :param changes: Parameters that replace the ones of the file, or that can not be
+            in it, such as functions
+        :return: The configuration
+        :rtype: GeneticConfig
 
-        :param filename: Path to the configuration file containing genetic algorithm parameters
-        :type filename: str
-
-        Raises:
-            ValueError: If a parameter without a default value, or an optional
-                parameter that is present in the file, has an invalid value, or if the
-                bounds of the genes are not consistent
+        Example:
+            >>> config = GeneticConfig.from_toml("ga.toml", repair=repair, seed=1)
         """
-        super().__init__(filename, self._get_params(filename))
-        self._check_optional_params()
-        self._check_bounds()
+        with open(path, "rb") as file:
+            return cls(**{**tomllib.load(file), **changes})
 
-    @staticmethod
-    def _read_file(filename) -> ConfigParser:
+    @model_validator(mode="before")
+    @classmethod
+    def _set_defaults(cls, values: Any) -> Any:
         """
-        Read the configuration file without validating its values.
+        Set the values that depend on other parameters.
 
-        :param filename: Path to the configuration file
-        :type filename: str
-        :return: Parser with the content of the file, empty if it does not exist
-        :rtype: ConfigParser
+        :param values: Parameters given by the user
+        :type values: Any
+        :return: The parameters with the default mutation of the encoding
+        :rtype: Any
         """
-        parser = ConfigParser()
-        parser.optionxform = lambda option: option
-        parser.read(filename)
-        return parser
-
-    def _get_params(self, filename) -> dict:
-        """
-        Get the parameters that apply to the encoding of the file.
-
-        The genes of a permutation go from 0 to gene_length - 1, so the parameters
-        with their bounds are not needed and are ignored.
-
-        :param filename: Path to the configuration file
-        :type filename: str
-        :return: Parameters of each section
-        :rtype: dict
-        """
-        encoding = self._read_file(filename).get(
-            "individual", "encoding", fallback=None
+        if not isinstance(values, dict) or values.get("mutation") is not None:
+            return values
+        encoding = values.get("encoding")
+        name = (
+            encoding.get("type")
+            if isinstance(encoding, dict)
+            else getattr(encoding, "type", None)
         )
-        if encoding != "permutation":
-            return self.__params
+        if name not in DEFAULT_MUTATIONS:
+            return values
+        return {**values, "mutation": DEFAULT_MUTATIONS[name]()}
 
-        params = dict(self.__params)
-        params["individual"] = [
-            param
-            for param in params["individual"]
-            if param.name not in ("gene_min_value", "gene_max_value")
-        ]
-        return params
-
-    def _check_optional_params(self):
+    @model_validator(mode="after")
+    def _check_combinations(self):
         """
-        Check that the optional parameters present in the file are valid.
+        Check that the parameters can be used together.
 
-        The base class ignores optional parameters with an invalid value, so a
-        mistake in one of them would go unnoticed.
-
-        :raises ValueError: If any of the values is not valid
+        :raises ValueError: If any combination is not valid
         """
-        parser = self._read_file(self.file_name)
-        for section, params in self.__params.items():
-            for param in params:
-                if not param.required and parser.has_option(section, param.name):
-                    param.parse(section, parser)
-
-    def _check_bounds(self):
-        """
-        Check that the bounds of the genes are consistent.
-
-        :raises ValueError: If there is a list of bounds without one value for each
-            gene, or a minimum is greater than its maximum
-        """
-        if self("encoding") == "permutation":
-            return
-
-        gene_length = self("gene_length")
-        min_value, max_value = self("gene_min_value"), self("gene_max_value")
-        for name, bound in [
-            ("gene_min_value", min_value),
-            ("gene_max_value", max_value),
-        ]:
-            if np.ndim(bound) > 0 and len(bound) != gene_length:
+        for name in ("crossover", "mutation"):
+            operator = getattr(self, name)
+            if self.encoding.type not in operator.encodings:
                 raise ValueError(
-                    f"{name} has {len(bound)} values, but it should have one value or "
-                    f"gene_length ({gene_length})"
+                    f"The {name} {operator.type} can not be used with the encoding "
+                    f"{self.encoding.type}. It works with: "
+                    f"{', '.join(sorted(operator.encodings))}"
                 )
-        if np.any(np.greater(min_value, max_value)):
-            raise ValueError("gene_min_value can not be greater than gene_max_value")
+            if self.encoding.length < operator.min_length:
+                raise ValueError(
+                    f"The {name} {operator.type} needs at least {operator.min_length} "
+                    f"genes, but there are {self.encoding.length}"
+                )
+
+        size = getattr(self.selection, "size", 1)
+        if self.selection.type == "tournament" and size > self.population_size:
+            raise ValueError(
+                f"The size of the tournament ({size}) can not be greater than "
+                f"population_size ({self.population_size})"
+            )
+
+        if self.replacement == "only-offspring":
+            self._check_only_offspring()
+        if self.is_multiobjective:
+            self._check_multiobjective()
+        return self
+
+    def _check_only_offspring(self):
+        """
+        Check that there are enough children to replace the whole population.
+
+        :raises ValueError: If any parameter is not valid with this replacement
+        """
+        if self.avoid_duplicates:
+            raise ValueError(
+                "avoid_duplicates can not be used with the replacement only-offspring, "
+                "as there may not be enough different children"
+            )
+        if self.number_of_children < self.population_size:
+            raise ValueError(
+                f"The replacement only-offspring needs offspring_size "
+                f"({self.offspring_size}) to be at least population_size "
+                f"({self.population_size})"
+            )
+
+    def _check_multiobjective(self):
+        """
+        Check that no parameter needs a single fitness value for each individual.
+
+        :raises ValueError: If any parameter is not valid with several objectives
+        """
+        if not self.selection.several_objectives:
+            raise ValueError(
+                f"The selection {self.selection.type} can not be used with several "
+                f"objectives"
+            )
+        if self.replacement != "elitist":
+            raise ValueError(
+                "With several objectives the replacement has to be elitist"
+            )
+        if self.mutation.adapt_every is not None:
+            raise ValueError("adapt_every can not be used with several objectives")
+        if self.max_stagnation is not None:
+            raise ValueError(
+                "max_stagnation can not be used with several objectives, as there is "
+                "not a single best solution. Use max_generations or time_limit"
+            )
+
+    @property
+    def is_multiobjective(self) -> bool:
+        """
+        Check if there are several objectives.
+
+        :return: True if there is more than one objective
+        :rtype: bool
+        """
+        return isinstance(self.objective, tuple)
+
+    @property
+    def number_of_children(self) -> int:
+        """
+        Get the number of children of each generation.
+
+        :return: offspring_size, or population_size if it is not set
+        :rtype: int
+        """
+        return self.offspring_size or self.population_size

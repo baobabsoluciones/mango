@@ -32,9 +32,9 @@ class Constrained(Problem):
         return self.limit - x.sum()
 
 
-def run_population(evaluator=sphere, functions=None, **changes):
+def run_population(evaluator=sphere, initial_solutions=None, **changes):
     population = Population(
-        build_config(**{"seed": 1, **changes}), evaluator, **(functions or {})
+        build_config(**{"seed": 1, **changes}), evaluator, initial_solutions
     )
     population.run()
     return population
@@ -64,7 +64,7 @@ class TestHistory(TestCase):
     def test_values_describe_the_population(self):
         for objective in ["min", "max"]:
             with self.subTest(objective=objective):
-                population = run_population(optimization_objective=objective)
+                population = run_population(objective=objective)
                 fitness = [ind.fitness for ind in population.population]
                 last = population.history[-1]
                 worst = max(fitness) if objective == "min" else min(fitness)
@@ -77,17 +77,13 @@ class TestHistory(TestCase):
     def test_best_fitness_never_gets_worse(self):
         for objective, sign in [("min", -1), ("max", 1)]:
             with self.subTest(objective=objective):
-                population = run_population(
-                    optimization_objective=objective, replacement="random"
-                )
+                population = run_population(objective=objective, replacement="random")
                 best = sign * np.array(get_column(population, "best_fitness"))
                 self.assertTrue(np.all(np.diff(best) >= 0))
 
     def test_diversity(self):
         population = run_population(
-            sphere,
-            {"initial_solutions": [[1] * 10] * 15},
-            max_generations=0,
+            initial_solutions=[[1] * 10] * 15, max_generations=0
         )
         self.assertEqual(population.history[0]["diversity"], 6 / 20)
 
@@ -110,7 +106,7 @@ class TestHistory(TestCase):
 
     def test_several_objectives(self):
         population = run_population(
-            lambda x: (sphere(x), float(x.sum())), optimization_objective="min max"
+            lambda x: (sphere(x), float(x.sum())), objective=("min", "max")
         )
         fitness = np.array([ind.fitness for ind in population.population])
         record = population.history[-1]
@@ -125,7 +121,7 @@ class TestHistory(TestCase):
 
     def test_evaluations_of_the_local_search_are_counted(self):
         population = run_population(
-            sphere, {"local_search": lambda genes: genes / 2}, max_generations=2
+            local_search=lambda genes: genes / 2, max_generations=2
         )
         self.assertEqual(get_column(population, "evaluations"), [21, 42, 63])
 
@@ -148,12 +144,17 @@ class TestLogging(TestCase):
     def test_messages_without_a_single_best_fitness(self):
         for name, evaluator, objective, expected in [
             ("not feasible", Constrained(1000), "min", "no feasible solution"),
-            ("two objectives", lambda x: (1.5, x.sum()), "min min", "fitness 1.5, "),
+            (
+                "two objectives",
+                lambda x: (1.5, x.sum()),
+                ("min", "min"),
+                "fitness 1.5, ",
+            ),
         ]:
             with self.subTest(name):
                 with self.assertLogs("mango_genetic", logging.INFO) as logs:
-                    run_population(evaluator, optimization_objective=objective)
+                    run_population(evaluator, objective=objective)
                 self.assertIn(expected, logs.records[-1].getMessage())
 
-    def test_negative_interval_is_rejected(self):
-        self.assertRaises(ValueError, build_config, log_interval=-1)
+    def test_wrong_interval_is_rejected(self):
+        self.assertRaises(ValueError, build_config, log_interval=0)

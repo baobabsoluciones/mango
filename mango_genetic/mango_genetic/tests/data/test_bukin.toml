@@ -1,0 +1,19 @@
+objective = "min"
+population_size = 20
+max_generations = 1000
+replacement = "random"
+crossover = "flat"
+
+[encoding]
+type = "real"
+length = 2
+lower = -15
+upper = 5
+
+[selection]
+type = "elitism"
+size = 10
+
+[mutation]
+type = "uniform"
+rate = "gene-based"

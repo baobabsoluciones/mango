@@ -1,149 +1,279 @@
 Configuration
 --------------
 
-The genetic algorithm (GA) has a helper class that is used to parse `.yml` files to read the configuration that has to be used.
+The configuration of the genetic algorithm (GA) is an object of the class :class:`GeneticConfig<mango_genetic.config.GeneticConfig>`. It is a `Pydantic <https://docs.pydantic.dev>`_ model, so the values are checked when it is created and the errors say which one is wrong.
 
-This configuration :class:`GeneticBaseConfig<mango_genetic.config.GeneticBaseConfig>` class can be extended and modified at will.
+It can be created from Python:
 
-The parameters that can be modified are divided by sections.
+.. code-block:: python
 
-Main section
-============
+    from mango_genetic.config import SBX, GeneticConfig, Polynomial, Real, Tournament
 
-In this section we have the main controls of the genetic algorithm:
+    config = GeneticConfig(
+        objective="min",
+        encoding=Real(length=10, lower=-5, upper=5),
+        selection=Tournament(size=3),
+        crossover=SBX(eta=15),
+        mutation=Polynomial(rate=0.3, eta=20),
+        population_size=100,
+        max_generations=200,
+        seed=42,
+    )
 
-- **population_size**: The size of the population that will be used in the GA. It has to be an integer value and it defaults to 100.
-- **max_generations**: The maximum number of generations that will be used in the GA. It has to be an integer value and it defaults to 500.
-- **optimization_objective**: The objective of the optimization. It can be `max` or `min`. It has to be a string and can only be either `max` or `min`. If there are several objectives, it has one value for each of them, separated by spaces, such as `min max`. See :doc:`usage` for more information.
-- **selection**: The selection method that will be used in the GA. It can be any of the following values: `random`, `elitism`, `rank`, `order`, `roulette` or `tournament`.
-- **crossover**: The crossover method that will be used in the GA.It can be any of the following values: `one-split`, `two-split`, `mask`, `linear`, `flat`, `blend`, `gaussian` or `sbx`. With the `permutation` encoding it has to be `ox` or `pmx`.
-- **replacement**: The replacement method that will be used in the GA. It can be any of the following values: `random`, `only-offspring`, `elitist` or `elitist-stochastic`.
-- **mutation_control**: The mutation control method that will be used in the GA. It can be `static`, `gene-based`, `population-based` or `adaptative`.
-- **mutation_base_rate**: The base mutation rate that will be used in the GA. It can be any float number between 0 and 1 and it defaults to 0.1.
-- **seed**: The seed for the random numbers. It has to be an integer value. With a seed the results can be reproduced, and they do not depend on other code that uses random numbers. If it is not set, or it is negative, the global generators of `random` and `numpy.random` are used.
-- **time_limit**: The maximum time in seconds of each run. It has to be a float value. If it is not set, or it is 0, there is no limit.
-- **max_stagnation**: The number of generations in a row without improving the best solution after which the GA stops. It has to be an integer value. If it is not set, or it is 0, this condition is not used.
-- **avoid_duplicates**: If it is `true`, the offspring with the same genes as another individual are discarded before the replacement. It defaults to `false`, and it can not be used with the replacement `only-offspring`. See :doc:`replacement` for more information.
-- **log_interval**: The number of generations between two log messages with the state of the population. It has to be an integer value. If it is not set, or it is 0, only the start and the end are logged. See :doc:`usage` for more information.
-- **workers**: The number of processes used to calculate the fitness. It has to be an integer value and it defaults to 1, which means that everything runs in the current process. See :doc:`usage` for more information.
+Each operator is an object with its own parameters. If the default ones are enough, use its name:
 
-An example of the `.yml` file can be seen following:
+.. code-block:: python
 
-.. code-block:: yaml
+    config = GeneticConfig(
+        objective="min",
+        encoding=Real(length=10, lower=-5, upper=5),
+        crossover="sbx",
+    )
 
-    [main]
+The configuration can not be changed after creating it.
+
+TOML files
+==========
+
+The configuration can also be in a `TOML <https://toml.io>`_ file, with the same names. This one is the same as the first example:
+
+.. code-block:: toml
+
+    objective = "min"
     population_size = 100
-    max_generations = 100
-    optimization_objective = max
-    selection = tournament
-    crossover = one-split
-    replacement = elitist
-    mutation_control = adaptative
-    mutation_base_rate = 0.1
+    max_generations = 200
     seed = 42
-    time_limit = 60
-    max_stagnation = 50
 
-
-Individual section
-==================
-
-The section for the individual has the following parameters:
-
-- **encoding**: The encoding that will be used in the GA. It can be `binary`, `integer`, `real` or `permutation`.
-- **gene_length**: The length of the genome that will be used in the GA. It has to be an integer value and it defaults to 0.
-- **gene_min_value**: The minimum value that a gene can have. It has to be a float value, or a list with one value for each gene.
-- **gene_max_value**: The maximum value that a gene can have. It has to be a float value, or a list with one value for each gene.
-
-The parameters **gene_min_value** and **gene_max_value** are not needed with the `permutation` encoding, as its genes are always the values from 0 to **gene_length** - 1.
-
-An example of the `.yml` file can be seen following:
-
-.. code-block:: yaml
-
-    [individual]
-    encoding = binary
-    gene_length = 10
-    gene_min_value = 0.0
-    gene_max_value = 1.0
-
-The values of a list are separated by spaces, and can be split in several lines. For example, for three genes with different limits and the same minimum:
-
-.. code-block:: yaml
-
-    [individual]
-    encoding = integer
-    gene_length = 3
-    gene_min_value = 0
-    gene_max_value = 5 20 100
-
-To fix the value of a gene, use the same minimum and maximum.
-
-
-Selection section
-=================
-
-The section for the selection has the following parameters:
-
-- **elitism_size**: The size of the elitism that will be used in the GA. It has to be an integer value and it defaults to 20.
-- **tournament_size**: The size of the tournament that will be used in the GA. It has to be an integer value and it defaults to 2.
-- **rank_pressure**: The rank pressure that will be used in the GA. It has to be a float value between 1 and 2 and defaults to 2.
-
-An example of the `.yml` file can be seen following:
-
-.. code-block:: yaml
+    [encoding]
+    type = "real"
+    length = 10
+    lower = -5
+    upper = 5
 
     [selection]
-    elitism_size = 20
-    tournament_size = 2
-    rank_pressure = 2.0
-
-Crossover section
-=================
-
-The section for the crossover has the following parameters:
-
-- **offspring_size**: The size of the offspring that will be used in the GA. It has to be an integer value and it defaults to the population size.
-- **blend_expansion**: The blend expansion that will be used in the GA. It has to be a float value and defaults to 0.1.
-- **sbx_eta**: How similar the children of the `sbx` crossover are to their parents. It has to be a float value of 0 or more and defaults to 15. The higher it is, the more similar they are.
-
-An example of the `.yml` file can be seen following:
-
-.. code-block:: yaml
+    type = "tournament"
+    size = 3
 
     [crossover]
-    offspring_size = 100
-    blend_expansion = 0.5
-
-Mutation section
-================
-
-The section for the mutation has the following parameters:
-
-- **generation_adaptative**: The generation adaptative that will be used in the GA. It has to be an integer value and it defaults to 10.
-- **permutation_mutation**: How the genes are mutated with the `permutation` encoding. It can be `swap`, `insertion` or `inversion` and it defaults to `inversion`.
-- **real_mutation**: How the genes are mutated with the `real` encoding. It can be `uniform`, to get any value between the bounds, or `polynomial`, to get a value close to the current one. It defaults to `uniform`.
-- **polynomial_eta**: How close the new value is with the `polynomial` mutation. It has to be a float value of 0 or more and defaults to 20. The higher it is, the closer it is.
-
-An example of the `.yml` file can be seen following:
-
-.. code-block:: yaml
+    type = "sbx"
+    eta = 15
 
     [mutation]
-    generation_adaptative = 10
+    type = "polynomial"
+    rate = 0.3
+    eta = 20
 
-Local search section
-====================
+The operators without parameters can also be written with their name, such as ``crossover = "sbx"``. In TOML these lines have to be before the first section.
 
-The section for the local search is only used if a function is given in the argument `local_search` when creating the population. See :doc:`usage` for more information. It has the following parameters:
+Other parameters can be added or replaced when reading the file. The functions, which can not be in the file, are given in this way:
 
-- **local_search_size**: The number of individuals improved each time. It has to be an integer value and it defaults to 1.
-- **local_search_interval**: The number of generations between one use of the local search and the next one. It has to be an integer value and it defaults to 1, which means that it is used in every generation.
+.. code-block:: python
 
-An example of the `.yml` file can be seen following:
+    config = GeneticConfig.from_toml("config.toml", seed=1, repair=repair)
 
-.. code-block:: yaml
+General parameters
+==================
 
-    [local_search]
-    local_search_size = 5
-    local_search_interval = 10
+Only **objective**, **encoding** and **crossover** are required.
+
+- **objective**: ``min`` or ``max``. If there are several objectives, a list with the direction of each of them, such as ``["min", "max"]``. See :doc:`usage` for more information.
+- **encoding**: The type, number and bounds of the genes. See below.
+- **crossover**: How the children are created. See below.
+- **mutation**: How the children are changed. By default it is ``uniform``, ``flip`` or ``inversion``, depending on the encoding.
+- **selection**: How the parents are selected. It defaults to ``tournament``.
+- **replacement**: Which individuals survive. It can be ``elitist``, ``elitist-stochastic``, ``random`` or ``only-offspring`` and it defaults to ``elitist``. See :doc:`replacement`.
+- **population_size**: The number of individuals. It defaults to 100.
+- **offspring_size**: The number of children of each generation. It defaults to **population_size**.
+- **avoid_duplicates**: If it is true, the children with the same genes as another individual are discarded before the replacement. It defaults to false, and it can not be used with the replacement ``only-offspring``. See :doc:`replacement`.
+- **repair**: A function that makes a solution valid. See :doc:`usage`.
+- **local_search**: A function that improves a solution, or a ``LocalSearch`` object with the parameters **function**, **size** (individuals improved each time, 1 by default) and **interval** (generations between one use and the next one, 1 by default). See :doc:`usage`.
+- **max_generations**: The maximum number of generations. It defaults to 500.
+- **time_limit**: The maximum time in seconds of each run. By default there is no limit.
+- **max_stagnation**: The number of generations in a row without improving the best solution after which the GA stops. By default this condition is not used.
+- **seed**: The seed for the random numbers. With a seed the results can be reproduced, and they do not depend on other code that uses random numbers. By default the global generators of `random` and `numpy.random` are used.
+- **workers**: The number of processes used to calculate the fitness. It defaults to 1, which means that everything runs in the current process. See :doc:`usage`.
+- **log_interval**: The number of generations between two log messages with the state of the population. By default only the start and the end are logged. See :doc:`usage`.
+
+Encoding
+========
+
+.. list-table::
+    :header-rows: 1
+
+    * - Class
+      - Name
+      - Parameters
+    * - ``Real``
+      - ``real``
+      - **length**, **lower** and **upper**
+    * - ``Integer``
+      - ``integer``
+      - **length**, **lower** and **upper**
+    * - ``Binary``
+      - ``binary``
+      - **length**. Optionally, **lower** and **upper**, to fix some genes
+    * - ``Permutation``
+      - ``permutation``
+      - **length**. The genes are always the values from 0 to **length** - 1
+
+The bounds are one number for all the genes, or a sequence with one value for each of them. To fix a gene, use the same lower and upper bound:
+
+.. code-block:: python
+
+    encoding = Integer(length=3, lower=0, upper=[5, 20, 100])
+
+Selection
+=========
+
+.. list-table::
+    :header-rows: 1
+
+    * - Class
+      - Name
+      - Parameters
+    * - ``Tournament``
+      - ``tournament``
+      - **size**: individuals of each tournament, 2 by default
+    * - ``Elitism``
+      - ``elitism``
+      - **size**: individuals that can be selected, 20 by default
+    * - ``Rank``
+      - ``rank``
+      - **pressure**: from 1 to 2, 2 by default
+    * - ``Order``
+      - ``order``
+      -
+    * - ``Roulette``
+      - ``roulette``
+      -
+    * - ``RandomSelection``
+      - ``random``
+      -
+
+Crossover
+=========
+
+.. list-table::
+    :header-rows: 1
+
+    * - Class
+      - Name
+      - Encodings
+      - Parameters
+    * - ``Mask``
+      - ``mask``
+      - All but permutation
+      -
+    * - ``OneSplit``
+      - ``one-split``
+      - All but permutation
+      -
+    * - ``TwoSplit``
+      - ``two-split``
+      - All but permutation
+      -
+    * - ``Blend``
+      - ``blend``
+      - Real
+      - **expansion**: 0.1 by default
+    * - ``SBX``
+      - ``sbx``
+      - Real
+      - **eta**: how similar the children are to their parents, 15 by default
+    * - ``Linear``
+      - ``linear``
+      - Real
+      -
+    * - ``Flat``
+      - ``flat``
+      - Real
+      -
+    * - ``Gaussian``
+      - ``gaussian``
+      - Real
+      -
+    * - ``OX``
+      - ``ox``
+      - Permutation
+      -
+    * - ``PMX``
+      - ``pmx``
+      - Permutation
+      -
+
+A function can also be used. See :doc:`usage`.
+
+Mutation
+========
+
+.. list-table::
+    :header-rows: 1
+
+    * - Class
+      - Name
+      - Encodings
+      - Parameters
+    * - ``Uniform``
+      - ``uniform``
+      - Real and integer
+      -
+    * - ``Polynomial``
+      - ``polynomial``
+      - Real
+      - **eta**: how close the new value is to the current one, 20 by default
+    * - ``Flip``
+      - ``flip``
+      - Binary
+      -
+    * - ``Swap``
+      - ``swap``
+      - Permutation
+      -
+    * - ``Insertion``
+      - ``insertion``
+      - Permutation
+      -
+    * - ``Inversion``
+      - ``inversion``
+      - Permutation
+      -
+
+All of them have two more parameters:
+
+- **rate**: The mutation rate. It is a number between 0 and 1, or ``gene-based`` or ``population-based`` to calculate it. It defaults to 0.1.
+- **adapt_every**: The number of generations between two adjustments of the rate, depending on the diversity of the population. By default the rate does not change.
+
+A function can also be used, or a ``CustomMutation`` object to choose its rate. See :doc:`mutation` and :doc:`usage`.
+
+.. _migration-label:
+
+Changes from version 1
+======================
+
+``GeneticBaseConfig`` and the ``.cfg`` files are not available since version 2. The parameters have these new names:
+
+.. list-table::
+    :header-rows: 1
+
+    * - Version 1
+      - Version 2
+    * - ``optimization_objective``
+      - ``objective``
+    * - ``encoding``, ``gene_length``, ``gene_min_value``, ``gene_max_value``
+      - ``encoding=Real(length=..., lower=..., upper=...)``
+    * - ``mutation_base_rate``
+      - ``mutation=Uniform(rate=...)``
+    * - ``mutation_control = gene-based`` or ``population-based``
+      - ``mutation=Uniform(rate="gene-based")`` or ``mutation=Uniform(rate="population-based")``
+    * - ``mutation_control = adaptative``, ``generation_adaptative``
+      - ``mutation=Uniform(adapt_every=...)``
+    * - ``elitism_size``
+      - ``selection=Elitism(size=...)``
+    * - ``tournament_size``
+      - ``selection=Tournament(size=...)``
+    * - ``rank_pressure``
+      - ``selection=Rank(pressure=...)``
+    * - ``blend_expansion``
+      - ``crossover=Blend(expansion=...)``
+
+With the ``binary`` encoding, use ``Flip`` instead of ``Uniform``. The other parameters keep their name.

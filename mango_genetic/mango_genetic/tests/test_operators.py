@@ -1,37 +1,25 @@
-import os
-import tempfile
-import warnings
 from random import seed
 from unittest import TestCase
 
 import numpy as np
 
-from mango_genetic.config import GeneticBaseConfig
+from mango_genetic.config import (
+    Blend,
+    CustomMutation,
+    Elitism,
+    GeneticConfig,
+    Tournament,
+    Uniform,
+)
 from mango_genetic.individual import Individual
 from mango_genetic.population import Population
-from mango_genetic.shared.exceptions import ConfigurationError
 
-DEFAULT_SECTIONS = {
-    "main": {
-        "population_size": 20,
-        "max_generations": 20,
-        "optimization_objective": "min",
-        "selection": "tournament",
-        "crossover": "mask",
-        "replacement": "elitist",
-        "mutation_control": "static",
-        "mutation_base_rate": 0.2,
-    },
-    "individual": {
-        "encoding": "real",
-        "gene_length": 10,
-        "gene_min_value": -5,
-        "gene_max_value": 5,
-    },
-    "selection": {"elitism_size": 5, "tournament_size": 2, "rank_pressure": 2},
-    "crossover": {"blend_expansion": 0.5},
-    "mutation": {"generation_adaptative": 5},
-    "local_search": {},
+DEFAULT_OPERATORS = {"elitism": Elitism(size=5), "blend": Blend(expansion=0.5)}
+DEFAULT_MUTATIONS = {
+    "real": "uniform",
+    "integer": "uniform",
+    "binary": "flip",
+    "permutation": "inversion",
 }
 
 
@@ -39,47 +27,42 @@ def sphere(genes):
     return float((genes**2).sum())
 
 
-OPTIONAL_PARAMETERS = {
-    "main": [
-        "seed",
-        "time_limit",
-        "max_stagnation",
-        "workers",
-        "avoid_duplicates",
-        "log_interval",
-    ],
-    "crossover": ["offspring_size", "sbx_eta"],
-    "mutation": ["permutation_mutation", "real_mutation", "polynomial_eta"],
-    "local_search": ["local_search_size", "local_search_interval"],
-}
-
-
-def build_config(omit=(), **changes):
+def build_config(encoding="real", length=10, rate=0.2, mutation=None, **changes):
     """
-    Create a configuration from the default sections of this module.
+    Create a configuration with few generations and individuals.
 
-    :param omit: names of the parameters that are left out of the file
-    :param changes: values of the parameters that differ from the default sections.
-        The optional parameters are left out of the file if they are None
+    :param encoding: name of the encoding
+    :param length: number of genes
+    :param rate: rate of the mutation, unless it is already an object
+    :param mutation: name, function or object of the mutation
+    :param changes: lower and upper bounds of the genes, -5 and 5 by default, and
+        other parameters of the configuration
     :return: the configuration
     """
-    lines = []
-    for section, params in DEFAULT_SECTIONS.items():
-        lines.append(f"[{section}]")
-        for name, value in params.items():
-            if name not in omit:
-                lines.append(f"{name} = {changes.get(name, value)}")
-        for name in OPTIONAL_PARAMETERS.get(section, []):
-            if changes.get(name) is not None:
-                lines.append(f"{name} = {changes[name]}")
+    genes = {"type": encoding, "length": length}
+    if encoding in ["real", "integer"]:
+        genes.update(lower=-5, upper=5)
+    for name in ["lower", "upper"]:
+        if name in changes:
+            genes[name] = changes.pop(name)
 
-    with tempfile.TemporaryDirectory() as folder:
-        path = os.path.join(folder, "test.cfg")
-        with open(path, "w") as file:
-            file.write("\n".join(lines))
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            return GeneticBaseConfig(path)
+    mutation = mutation or DEFAULT_MUTATIONS.get(encoding)
+    if isinstance(mutation, str):
+        mutation = {"type": mutation, "rate": rate}
+    elif callable(mutation):
+        mutation = CustomMutation(function=mutation, rate=rate)
+
+    params = {
+        "objective": "min",
+        "crossover": "mask",
+        "population_size": 20,
+        "max_generations": 20,
+        **changes,
+    }
+    for name in ["crossover", "selection"]:
+        if name in params:
+            params[name] = DEFAULT_OPERATORS.get(params[name], params[name])
+    return GeneticConfig(encoding=genes, mutation=mutation, **params)
 
 
 def build_individuals(fitness_values, config):
@@ -109,7 +92,7 @@ class SeededTestCase(TestCase):
 class TestSelection(SeededTestCase):
     def probabilities_from_best_to_worst(self, selection, objective, fitness_values):
         population = build_population(
-            fitness_values, selection=selection, optimization_objective=objective
+            fitness_values, selection=selection, objective=objective
         )
         population.selection()
         fitness = np.array([ind.fitness for ind in population.population])
@@ -167,7 +150,7 @@ class TestSelection(SeededTestCase):
         for tournament_size in [1, 2, 5, 20]:
             with self.subTest(tournament_size=tournament_size):
                 population = build_population(
-                    range(20), tournament_size=tournament_size
+                    range(20), selection=Tournament(size=tournament_size)
                 )
                 tournaments = population._draw_tournaments(20000)
                 self.assertEqual(tournaments.shape, (20000, tournament_size))
@@ -178,10 +161,8 @@ class TestSelection(SeededTestCase):
                 np.testing.assert_allclose(times, expected, rtol=0.15)
 
     def test_invalid_tournament_size_is_rejected(self):
-        for tournament_size in [0, 21]:
-            with self.subTest(tournament_size=tournament_size):
-                config = build_config(tournament_size=tournament_size)
-                self.assertRaises(ConfigurationError, Population, config, sphere)
+        self.assertRaises(ValueError, Tournament, size=0)
+        self.assertRaises(ValueError, build_config, selection=Tournament(size=21))
 
     def test_fitness_that_is_not_finite_is_rejected(self):
         config = build_config(selection="roulette")
@@ -197,9 +178,7 @@ class TestSelection(SeededTestCase):
         np.testing.assert_allclose(times / 20000, [2 / 4, 4 / 12, 2 / 12, 0], atol=0.02)
 
     def test_elitism_size_bigger_than_population(self):
-        population = build_population(
-            range(1, 6), selection="elitism", elitism_size=100
-        )
+        population = build_population(range(1, 6), selection=Elitism(size=100))
         population.selection()
         np.testing.assert_allclose(population.selection_probs, 1 / 5)
 
@@ -210,7 +189,7 @@ class TestReplacement(SeededTestCase):
             with self.subTest(objective=objective):
                 values = np.random.permutation(np.arange(1, 41))
                 population = build_population(
-                    values[:20], values[20:], optimization_objective=objective
+                    values[:20], values[20:], objective=objective
                 )
                 population.replace()
                 survivors = sorted(ind.fitness for ind in population.population)
@@ -225,7 +204,7 @@ class TestReplacement(SeededTestCase):
                     population = build_population(
                         values[:20],
                         values[20:],
-                        optimization_objective=objective,
+                        objective=objective,
                         replacement="elitist-stochastic",
                     )
                     population.replace()
@@ -271,8 +250,9 @@ class TestReplacement(SeededTestCase):
                     self.assertEqual(len(population.population), population_size)
 
     def test_only_offspring_with_few_offspring_is_rejected(self):
-        config = build_config(replacement="only-offspring", offspring_size=10)
-        self.assertRaises(ConfigurationError, Population, config, sphere)
+        self.assertRaises(
+            ValueError, build_config, replacement="only-offspring", offspring_size=10
+        )
 
 
 class TestAvoidDuplicates(SeededTestCase):
@@ -327,8 +307,12 @@ class TestAvoidDuplicates(SeededTestCase):
                 self.assertEqual(population.stop_reason, reason)
 
     def test_only_offspring_is_rejected(self):
-        config = build_config(replacement="only-offspring", avoid_duplicates=True)
-        self.assertRaises(ConfigurationError, Population, config, sphere)
+        self.assertRaises(
+            ValueError,
+            build_config,
+            replacement="only-offspring",
+            avoid_duplicates=True,
+        )
 
 
 class TestBest(SeededTestCase):
@@ -349,7 +333,7 @@ class TestBest(SeededTestCase):
                             return evaluated[-1]
 
                         config = build_config(
-                            replacement=replacement, optimization_objective=objective
+                            replacement=replacement, objective=objective
                         )
                         population = Population(config, evaluate)
                         population.run()
@@ -370,9 +354,7 @@ class TestBest(SeededTestCase):
                 for objective, sign in [("min", 1), ("max", -1)]:
                     seed(7)
                     np.random.seed(7)
-                    config = build_config(
-                        selection=selection, optimization_objective=objective
-                    )
+                    config = build_config(selection=selection, objective=objective)
                     population = Population(config, lambda x: sign * sphere(x))
                     population.run()
                     results.append(sign * population.best.fitness)
@@ -411,7 +393,7 @@ class TestCrossover(SeededTestCase):
         :return: set with the cut points of each child
         """
         config = build_config(
-            crossover=crossover, gene_length=gene_length, offspring_size=400
+            crossover=crossover, length=gene_length, offspring_size=400
         )
         population = Population(config, sphere)
         parents = tuple(
@@ -427,7 +409,7 @@ class TestCrossover(SeededTestCase):
 
     def test_one_split_uses_every_cut_point(self):
         for gene_length in [2, 3, 6]:
-            with self.subTest(gene_length=gene_length):
+            with self.subTest(length=gene_length):
                 self.assertEqual(
                     self.switches_between_parents("one-split", gene_length),
                     {(cut,) for cut in range(1, gene_length)},
@@ -435,7 +417,7 @@ class TestCrossover(SeededTestCase):
 
     def test_two_split_uses_every_cut_point(self):
         for gene_length in [3, 6]:
-            with self.subTest(gene_length=gene_length):
+            with self.subTest(length=gene_length):
                 self.assertEqual(
                     self.switches_between_parents("two-split", gene_length),
                     {
@@ -448,8 +430,9 @@ class TestCrossover(SeededTestCase):
     def test_split_without_enough_genes_is_rejected(self):
         for crossover, gene_length in [("one-split", 1), ("two-split", 2)]:
             with self.subTest(crossover=crossover):
-                config = build_config(crossover=crossover, gene_length=gene_length)
-                self.assertRaises(ConfigurationError, Population, config, sphere)
+                self.assertRaises(
+                    ValueError, build_config, crossover=crossover, length=gene_length
+                )
 
     def test_gaussian_spread_is_proportional_to_the_parents(self):
         gene_length = 20
@@ -457,9 +440,9 @@ class TestCrossover(SeededTestCase):
             with self.subTest(scale=scale):
                 config = build_config(
                     crossover="gaussian",
-                    gene_length=gene_length,
-                    gene_min_value=-1e6,
-                    gene_max_value=1e6,
+                    length=gene_length,
+                    lower=-1e6,
+                    upper=1e6,
                     offspring_size=2000,
                 )
                 population = Population(config, sphere)
@@ -490,7 +473,7 @@ class TestCrossover(SeededTestCase):
 
 class TestMutation(SeededTestCase):
     def test_mutation_rate_of_one_finishes(self):
-        config = build_config(mutation_base_rate=1)
+        config = build_config(rate=1)
         for _ in range(20):
             individual = Individual.create_random_individual(0, config)
             original = individual.copy()
@@ -506,9 +489,9 @@ class TestMutation(SeededTestCase):
             with self.subTest(encoding=encoding):
                 config = build_config(
                     encoding=encoding,
-                    gene_min_value=low,
-                    gene_max_value=high,
-                    mutation_base_rate=0.8,
+                    lower=low,
+                    upper=high,
+                    rate=0.8,
                 )
                 population = Population(config, sphere)
                 population.run()
@@ -520,7 +503,7 @@ class TestMutation(SeededTestCase):
     def test_categorical_encoding_is_rejected(self):
         self.assertRaises(ValueError, build_config, encoding="categorical")
 
-    def test_adaptative_rate_follows_the_diversity(self):
+    def test_adaptive_rate_follows_the_diversity(self):
         diverse, uniform = np.arange(-9, 11), np.linspace(0.4, 0.6, 20)
         for sign in [1, -1]:
             for before, after, increases in [
@@ -529,7 +512,7 @@ class TestMutation(SeededTestCase):
             ]:
                 with self.subTest(sign=sign, increases=increases):
                     population = build_population(
-                        sign * before, mutation_control="adaptative"
+                        sign * before, mutation=Uniform(rate=0.2, adapt_every=5)
                     )
                     population._coefficient_variation = (
                         population._calculate_coefficient_variation()
@@ -541,28 +524,8 @@ class TestMutation(SeededTestCase):
                     population.mutate()
                     self.assertEqual(population._mutation_rate > 0.2, increases)
 
-    def test_adaptative_with_zero_mean_fitness(self):
-        population = build_population([-1, 1], mutation_control="adaptative")
+    def test_variation_with_zero_mean_fitness(self):
+        population = build_population([-1, 1])
         self.assertEqual(population._calculate_coefficient_variation(), float("inf"))
-        population = build_population([0, 0], mutation_control="adaptative")
+        population = build_population([0, 0])
         self.assertEqual(population._calculate_coefficient_variation(), 0)
-
-
-class TestConfig(TestCase):
-    def test_defaults_are_used_when_a_parameter_is_missing(self):
-        defaults = {
-            "mutation_base_rate": 0.1,
-            "elitism_size": 20,
-            "tournament_size": 2,
-            "rank_pressure": 2.0,
-            "blend_expansion": 0.1,
-            "generation_adaptative": 10,
-        }
-        config = build_config(omit=defaults)
-        for name, value in defaults.items():
-            with self.subTest(parameter=name):
-                self.assertEqual(config(name), value)
-
-    def test_offspring_size_defaults_to_population_size(self):
-        population = Population(build_config(), sphere)
-        self.assertEqual(population._offspring_size, 20)

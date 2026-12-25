@@ -1,0 +1,272 @@
+import pickle
+import tempfile
+from pathlib import Path
+from unittest import TestCase
+
+import numpy as np
+
+from mango_genetic.config import (
+    OX,
+    SBX,
+    Binary,
+    Blend,
+    CustomCrossover,
+    CustomMutation,
+    Elitism,
+    Flip,
+    Gaussian,
+    GeneticConfig,
+    Integer,
+    Inversion,
+    LocalSearch,
+    Mask,
+    OneSplit,
+    Permutation,
+    Polynomial,
+    Rank,
+    Real,
+    Roulette,
+    Swap,
+    Tournament,
+    TwoSplit,
+    Uniform,
+)
+from mango_genetic.population import Population
+from mango_genetic.tests.test_operators import sphere
+
+REAL = Real(length=4, lower=-5, upper=5)
+TOML = """
+objective = ["min", "max"]
+crossover = "mask"
+population_size = 30
+time_limit = 1.5
+
+[encoding]
+type = "real"
+length = 3
+lower = [0, 0, -1]
+upper = 5
+
+[mutation]
+type = "polynomial"
+eta = 10
+rate = "gene-based"
+"""
+
+
+def build(**changes):
+    return GeneticConfig(
+        **{"objective": "min", "encoding": REAL, "crossover": "mask", **changes}
+    )
+
+
+def combine(first, second, random):
+    return first
+
+
+def change(genes, random):
+    return genes
+
+
+class TestGeneticConfig(TestCase):
+    def test_defaults(self):
+        config = build()
+        for name, expected in {
+            "selection": Tournament(size=2),
+            "mutation": Uniform(rate=0.1),
+            "replacement": "elitist",
+            "population_size": 100,
+            "number_of_children": 100,
+            "max_generations": 500,
+            "avoid_duplicates": False,
+            "workers": 1,
+            "seed": None,
+            "local_search": None,
+            "is_multiobjective": False,
+        }.items():
+            with self.subTest(parameter=name):
+                self.assertEqual(getattr(config, name), expected)
+
+    def test_default_mutation_depends_on_the_encoding(self):
+        for encoding, crossover, expected in [
+            (REAL, "mask", Uniform()),
+            (Integer(length=4, lower=0, upper=9), "mask", Uniform()),
+            (Binary(length=4), "mask", Flip()),
+            (Permutation(length=4), "ox", Inversion()),
+            ({"type": "permutation", "length": 4}, "ox", Inversion()),
+        ]:
+            with self.subTest(encoding=encoding):
+                config = build(encoding=encoding, crossover=crossover)
+                self.assertEqual(config.mutation, expected)
+
+    def test_shorter_ways_to_choose_an_operator(self):
+        for name, values, expected in [
+            ("crossover", ["sbx", SBX, SBX(), {"type": "sbx"}], SBX(eta=15)),
+            ("mutation", ["polynomial", Polynomial], Polynomial(eta=20, rate=0.1)),
+            ("selection", ["rank", Rank], Rank(pressure=2)),
+            ("crossover", [combine], CustomCrossover(function=combine)),
+            ("mutation", [change], CustomMutation(function=change)),
+            ("local_search", [np.sort], LocalSearch(function=np.sort)),
+        ]:
+            for value in values:
+                with self.subTest(parameter=name, value=value):
+                    self.assertEqual(getattr(build(**{name: value}), name), expected)
+
+    def test_missing_parameters_are_rejected(self):
+        self.assertRaises(ValueError, GeneticConfig, objective="min", encoding=REAL)
+        self.assertRaises(ValueError, GeneticConfig, objective="min", crossover="mask")
+        self.assertRaises(ValueError, GeneticConfig, encoding=REAL, crossover="mask")
+
+    def test_wrong_values_are_rejected(self):
+        for changes in [
+            {"objective": "minimum"},
+            {"objective": ["min"]},
+            {"crossover": "other"},
+            {"crossover": "polynomial"},
+            {"mutation": "sbx"},
+            {"replacement": "other"},
+            {"population_size": 1},
+            {"offspring_size": 0},
+            {"max_generations": -1},
+            {"time_limit": 0},
+            {"workers": 0},
+            {"seed": -1},
+            {"repair": 3},
+            {"generations": 10},
+        ]:
+            with self.subTest(**changes):
+                with self.assertRaises(ValueError) as context:
+                    build(**changes)
+                self.assertIn(list(changes)[0], str(context.exception))
+
+    def test_wrong_parameters_of_the_operators_are_rejected(self):
+        for operator, params in [
+            (SBX, {"eta": -1}),
+            (Blend, {"expansion": -0.1}),
+            (Elitism, {"size": 0}),
+            (Rank, {"pressure": 2.5}),
+            (Uniform, {"rate": 1.1}),
+            (Uniform, {"rate": -0.1}),
+            (Uniform, {"rate": "adaptative"}),
+            (Uniform, {"adapt_every": 0}),
+            (Mask, {"rate": 0.5}),
+            (CustomCrossover, {}),
+        ]:
+            with self.subTest(operator=operator.__name__, **params):
+                self.assertRaises(ValueError, operator, **params)
+
+    def test_incompatible_parameters_are_rejected(self):
+        both = ("min", "max")
+        permutation = Permutation(length=4)
+        for expected, changes in [
+            ("encoding", {"crossover": OX()}),
+            ("encoding", {"encoding": permutation}),
+            ("encoding", {"encoding": Binary(length=4), "crossover": SBX()}),
+            ("encoding", {"mutation": Swap()}),
+            ("encoding", {"mutation": Flip()}),
+            ("2 genes", {"encoding": Binary(length=1), "crossover": OneSplit()}),
+            ("3 genes", {"encoding": Binary(length=2), "crossover": TwoSplit()}),
+            ("population_size", {"selection": Tournament(size=101)}),
+            ("offspring_size", {"replacement": "only-offspring", "offspring_size": 9}),
+            (
+                "avoid_duplicates",
+                {"replacement": "only-offspring", "avoid_duplicates": True},
+            ),
+            ("roulette", {"objective": both, "selection": Roulette()}),
+            ("replacement", {"objective": both, "replacement": "random"}),
+            ("adapt_every", {"objective": both, "mutation": Uniform(adapt_every=5)}),
+            ("max_stagnation", {"objective": both, "max_stagnation": 5}),
+        ]:
+            with self.subTest(**changes):
+                with self.assertRaises(ValueError) as context:
+                    build(**changes)
+                self.assertIn(expected, str(context.exception))
+
+    def test_it_can_not_be_changed(self):
+        config = build()
+        with self.assertRaises(ValueError):
+            config.population_size = 10
+        with self.assertRaises(ValueError):
+            config.crossover = SBX()
+
+    def test_copies_are_equal(self):
+        for lower in [-5, np.arange(4)]:
+            with self.subTest(lower=lower):
+                encoding = Real(length=4, lower=lower, upper=10)
+                config = build(encoding=encoding, crossover=Gaussian())
+                encoding.bounds
+                self.assertEqual(pickle.loads(pickle.dumps(config)), config)
+                self.assertNotEqual(build(encoding=encoding), config)
+
+
+class TestEncodings(TestCase):
+    def test_bounds(self):
+        for lower, upper in [
+            (0, 5),
+            ([0, 1, 2], 5),
+            (np.zeros(3), np.array([1, 2, 3])),
+            (0, (3, 4, 5)),
+        ]:
+            with self.subTest(lower=lower, upper=upper):
+                bounds = Real(length=3, lower=lower, upper=upper).bounds
+                np.testing.assert_array_equal(bounds[0], lower)
+                np.testing.assert_array_equal(bounds[1], upper)
+
+    def test_wrong_encodings_are_rejected(self):
+        for encoding, params in [
+            (Real, {"length": 0, "lower": 0, "upper": 1}),
+            (Real, {"length": 3}),
+            (Real, {"length": 3, "lower": 2, "upper": 1}),
+            (Real, {"length": 3, "lower": [0, 0], "upper": 1}),
+            (Real, {"length": 3, "lower": float("nan"), "upper": 1}),
+            (Real, {"length": 3, "lower": 0, "upper": float("inf")}),
+            (Integer, {"length": 3, "lower": 0.5, "upper": 2}),
+            (Binary, {"length": 3, "upper": 2}),
+            (Permutation, {"length": 3, "lower": 0}),
+        ]:
+            with self.subTest(encoding=encoding.__name__, **params):
+                self.assertRaises(ValueError, encoding, **params)
+
+
+class TestToml(TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name) / "config.toml"
+        self.path.write_text(TOML, encoding="utf-8")
+
+    def test_file_is_equivalent_to_the_objects(self):
+        expected = GeneticConfig(
+            objective=("min", "max"),
+            encoding=Real(length=3, lower=(0, 0, -1), upper=5),
+            crossover=Mask(),
+            mutation=Polynomial(eta=10, rate="gene-based"),
+            population_size=30,
+            time_limit=1.5,
+        )
+        for path in [self.path, str(self.path)]:
+            with self.subTest(path=path):
+                self.assertEqual(GeneticConfig.from_toml(path), expected)
+
+    def test_parameters_of_the_file_can_be_replaced(self):
+        config = GeneticConfig.from_toml(
+            self.path, objective="min", mutation=change, seed=1, max_generations=3
+        )
+        self.assertEqual(config.objective, "min")
+        self.assertEqual(config.mutation, CustomMutation(function=change))
+        self.assertEqual(config.population_size, 30)
+        population = Population(config, sphere)
+        population.run()
+        self.assertEqual(population.stop_reason, "max_generations")
+
+    def test_wrong_files_are_rejected(self):
+        for name, text in [
+            ("not toml", "[main\n"),
+            ("unknown parameter", "generations = 5\n" + TOML),
+            ("wrong value", TOML.replace("30", '"many"')),
+        ]:
+            with self.subTest(name):
+                self.path.write_text(text, encoding="utf-8")
+                self.assertRaises(ValueError, GeneticConfig.from_toml, self.path)
+        missing = self.path.with_name("other.toml")
+        self.assertRaises(FileNotFoundError, GeneticConfig.from_toml, missing)

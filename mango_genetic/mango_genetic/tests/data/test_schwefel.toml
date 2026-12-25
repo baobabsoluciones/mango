@@ -1,0 +1,17 @@
+objective = "min"
+population_size = 20
+max_generations = 100
+replacement = "elitist"
+selection = "order"
+crossover = "flat"
+
+[encoding]
+type = "real"
+length = 10
+lower = -500
+upper = 500
+
+[mutation]
+type = "uniform"
+rate = 0.5
+adapt_every = 5

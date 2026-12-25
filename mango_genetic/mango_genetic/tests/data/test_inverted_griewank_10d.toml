@@ -1,0 +1,20 @@
+objective = "max"
+population_size = 200
+max_generations = 1000
+replacement = "elitist"
+crossover = "linear"
+
+[encoding]
+type = "real"
+length = 10
+lower = -10
+upper = 10
+
+[selection]
+type = "rank"
+pressure = 2
+
+[mutation]
+type = "uniform"
+rate = 0.2
+adapt_every = 25
