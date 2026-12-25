@@ -4,7 +4,7 @@ from unittest import TestCase
 
 import numpy as np
 
-from mango_genetic.config import Blend, LocalSearch, Uniform
+from mango_genetic.config import Blend, Gaussian, LocalSearch, Uniform
 from mango_genetic.individual import Individual
 from mango_genetic.population import Population
 from mango_genetic.shared.pareto import get_crowding_distance
@@ -88,6 +88,31 @@ class TestCrossoverValues(TestCase):
                 (one.genes + other.genes)[inside], parents[inside], atol=1e-9
             )
             self.assertFalse(np.array_equal(one.genes, other.genes))
+
+    def test_gaussian_keeps_the_diversity_of_the_parents(self):
+        random = np.random.RandomState(1)
+        for length in [50, 300]:
+            for sigma_eta, expected in [(0.5, 1), (0.35, 0.81)]:
+                with self.subTest(length=length, sigma_eta=sigma_eta):
+                    config = build_config(
+                        seed=1,
+                        crossover=Gaussian(sigma_eta=sigma_eta),
+                        length=length,
+                        lower=-100,
+                        upper=100,
+                        population_size=500,
+                        offspring_size=4000,
+                    )
+                    parents = random.normal(size=(500, length))
+                    population = Population(config, sphere, parents)
+                    population.init_population()
+                    population.selection_probs = np.full(500, 1 / 500)
+                    population.crossover()
+                    before, after = [
+                        np.var([ind.genes for ind in individuals], axis=0).mean()
+                        for individuals in [population.population, population.offspring]
+                    ]
+                    self.assertAlmostEqual(after / before, expected, delta=0.05)
 
     def test_mask_takes_each_gene_from_any_parent_with_the_same_probability(self):
         children = get_children("mask", np.zeros(4), np.ones(4))

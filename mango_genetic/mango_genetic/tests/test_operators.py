@@ -7,6 +7,7 @@ from mango_genetic.config import (
     Blend,
     CustomMutation,
     Elitism,
+    Gaussian,
     GeneticConfig,
     Tournament,
     Uniform,
@@ -436,10 +437,15 @@ class TestCrossover(SeededTestCase):
 
     def test_gaussian_spread_is_proportional_to_the_parents(self):
         gene_length = 20
-        for scale in [0.01, 1, 100]:
-            with self.subTest(scale=scale):
+        for scale, xi, eta in [
+            (0.01, 0.25, 0.5),
+            (1, 0.25, 0.5),
+            (100, 0.25, 0.5),
+            (1, 0.5, 0.35),
+        ]:
+            with self.subTest(scale=scale, sigma_xi=xi, sigma_eta=eta):
                 config = build_config(
-                    crossover="gaussian",
+                    crossover=Gaussian(sigma_xi=xi, sigma_eta=eta),
                     length=gene_length,
                     lower=-1e6,
                     upper=1e6,
@@ -461,11 +467,11 @@ class TestCrossover(SeededTestCase):
                 orthogonal = children - np.outer(parallel, unit)
 
                 self.assertAlmostEqual(
-                    parallel.std() / (np.linalg.norm(line) / 4), 1, delta=0.1
+                    parallel.std() / (np.linalg.norm(line) * xi), 1, delta=0.1
                 )
                 self.assertAlmostEqual(
                     np.sqrt((orthogonal**2).sum(axis=1).mean())
-                    / (distance * 0.35 * np.sqrt((gene_length - 1) / gene_length)),
+                    / (distance * eta * np.sqrt((gene_length - 1) / gene_length)),
                     1,
                     delta=0.1,
                 )

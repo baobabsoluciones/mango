@@ -17,6 +17,7 @@ Added
 - ``sbx`` crossover and ``polynomial`` mutation for the ``real`` encoding, with the classes ``SBX`` and ``Polynomial``
 - ``Population.history`` with the state of the population after each generation, and log messages controlled with the parameter ``log_interval``
 - ``backup`` parameter, ``Population.save`` and ``Population.load`` to save the state of the algorithm and resume it later
+- ``sigma_xi`` and ``sigma_eta`` parameters of the ``gaussian`` crossover
 - ``permutation`` encoding, with the crossovers ``ox`` and ``pmx`` and the mutations ``swap``, ``insertion`` and ``inversion``
 - ``avoid_duplicates`` parameter to discard the offspring with the same genes as another individual
 - ``seed`` parameter to reproduce the results without using the global random generators
@@ -51,6 +52,7 @@ Changed
 - A lower bound greater than the upper one now raises a ``ValueError``
 - The size of the tournament has to be between 1 and ``population_size``
 - ``offspring_size`` is now respected (it was ignored). If it is not set it is still equal to ``population_size``. With ``only-offspring`` replacement it can not be smaller than ``population_size``
+- The ``gaussian`` crossover uses a ``sigma_eta`` of 0.5 instead of 0.35, to not lose diversity in each generation. The results are better, mainly with many genes
 - An individual receives at most as many mutations as genes per generation
 - Results obtained with a fixed random seed can differ from previous versions
 
