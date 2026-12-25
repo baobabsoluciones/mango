@@ -149,9 +149,9 @@ class TestBaseGeneticAlgorithms(TestCase):
         population = Population(config, cross_in_tray)
         population.run()
 
-        solution = np.array([-1.28268239, -1.34508251])
+        solution = np.array([-1.32987155, 1.30953959])
 
-        self.assertAlmostEqual(population.best.fitness, -2.0620878558922326)
+        self.assertAlmostEqual(population.best.fitness, -2.0623934710592)
         for position, value in enumerate(population.best.genes):
             self.assertAlmostEqual(value, solution[position])
 
@@ -190,20 +190,20 @@ class TestBaseGeneticAlgorithms(TestCase):
 
         solution = np.array(
             [
-                -0.09759282,
-                1.10875152,
-                0.98457576,
+                -0.03509818,
+                -1.18507114,
+                -1.05262568,
                 0.07947124,
-                0.05470027,
-                0.09434193,
-                -1.05767116,
-                -0.05136119,
-                0.01416887,
-                -0.00422808,
+                1.04408277,
+                -0.9289387,
+                -0.08420811,
+                -1.04297262,
+                -0.01070203,
+                -0.98883399,
             ]
         )
 
-        self.assertAlmostEqual(population.best.fitness, 12.182399740155432)
+        self.assertAlmostEqual(population.best.fitness, 17.721605349011696)
         for position, value in enumerate(population.best.genes):
             self.assertAlmostEqual(value, solution[position])
 

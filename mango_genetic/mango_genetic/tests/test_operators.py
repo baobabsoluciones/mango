@@ -153,6 +153,39 @@ class TestSelection(SeededTestCase):
         probs = self.probabilities_from_best_to_worst("roulette", "min", np.ones(20))
         np.testing.assert_allclose(probs, 1 / 20)
 
+    def test_tournaments_have_different_individuals(self):
+        for tournament_size in [1, 2, 5, 20]:
+            with self.subTest(tournament_size=tournament_size):
+                population = build_population(
+                    range(20), tournament_size=tournament_size
+                )
+                tournaments = population._draw_tournaments(20000)
+                self.assertEqual(tournaments.shape, (20000, tournament_size))
+                differences = np.diff(np.sort(tournaments, axis=1), axis=1)
+                self.assertTrue(np.all(differences > 0))
+                times = np.bincount(tournaments.ravel(), minlength=20)
+                expected = 20000 * tournament_size / 20
+                np.testing.assert_allclose(times, expected, rtol=0.15)
+
+    def test_invalid_tournament_size_is_rejected(self):
+        for tournament_size in [0, 21]:
+            with self.subTest(tournament_size=tournament_size):
+                config = build_config(tournament_size=tournament_size)
+                self.assertRaises(ConfigurationError, Population, config, sphere)
+
+    def test_fitness_that_is_not_finite_is_rejected(self):
+        config = build_config(selection="roulette")
+        population = Population(config, lambda genes: float("inf") * genes[0])
+        with np.errstate(invalid="ignore"):
+            self.assertRaises(ValueError, population.run)
+
+    def test_parents_follow_the_selection_probabilities(self):
+        population = build_population(range(1, 5), selection="rank")
+        population.selection()
+        drawn = [population._draw_parent().fitness for _ in range(20000)]
+        times = np.array([drawn.count(fitness) for fitness in range(1, 5)])
+        np.testing.assert_allclose(times / 20000, [2 / 4, 4 / 12, 2 / 12, 0], atol=0.02)
+
     def test_elitism_size_bigger_than_population(self):
         population = build_population(
             range(1, 6), selection="elitism", elitism_size=100
@@ -255,6 +288,14 @@ class TestBest(SeededTestCase):
                         population = Population(config, evaluate)
                         population.run()
                         self.assertEqual(population.best.fitness, best_of(evaluated))
+
+    def test_ancestors_are_not_kept(self):
+        population = Population(build_config(replacement="only-offspring"), sphere)
+        population.run()
+        for individual in population.population:
+            self.assertEqual(len(individual.parents_idx), 2)
+            for parent in individual.parents or ():
+                self.assertIsNone(parent.parents)
 
     def test_maximizing_is_equivalent_to_minimizing_the_opposite(self):
         for selection in ["elitism", "rank", "order", "tournament"]:
