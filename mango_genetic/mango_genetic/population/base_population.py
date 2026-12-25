@@ -2,7 +2,7 @@ import json
 import logging
 from collections import Counter
 from itertools import repeat
-from math import sqrt
+from math import isfinite, isnan, sqrt
 from os import PathLike
 from time import monotonic
 from typing import Iterable, Optional, Union
@@ -22,9 +22,11 @@ from mango_genetic.shared.pareto import (
     get_fronts,
 )
 from mango_genetic.shared.random_source import RandomSource
+from mango_genetic.shared.worker_pool import Failure
 
 log = logging.getLogger(__name__)
 
+MAX_GENES_IN_ERRORS = 100
 REAL_CROSSOVERS = frozenset(["linear", "flat", "blend", "sbx"])
 
 
@@ -57,6 +59,7 @@ class Population:
     - generation: number of the generation, 0 for the first population
     - evaluations: solutions evaluated since the beginning, without counting the ones
       whose fitness was already known
+    - failures: solutions that could not be evaluated since the beginning
     - elapsed_time: seconds of all the runs since the beginning
     - best_fitness: fitness of the best solution found
     - mean_fitness and worst_fitness: fitness of the individuals of the population
@@ -73,6 +76,10 @@ class Population:
       to ``reference_point``. The higher the better. It is None until there is a
       feasible solution. With more than three objectives it takes long to calculate, so
       it is None unless ``max_stagnation`` or ``reference_point`` are set
+
+    If ``on_error`` is ``discard``, the solutions that can not be evaluated are infeasible
+    with an infinite violation, so they are worse than any other, and
+    ``last_failure`` has the genes and the error of the last one.
 
     With the crossover or the mutation ``auto`` there is also crossover_shares or
     mutation_shares, with the probability of choosing each operator.
@@ -97,6 +104,9 @@ class Population:
         self._is_resumed = False
         self.history = []
         self._count_evaluations = 0
+        self._count_failures = 0
+        self._failures_in_a_row = 0
+        self.last_failure = None
         self._elapsed_time = 0.0
         self._start_time = None
         self._deadline = None
@@ -301,6 +311,9 @@ class Population:
                 self._deadline = self._start_time + self.config.time_limit
             try:
                 self._evolve()
+            except Exception:
+                self.offspring = np.array([], dtype=Individual)
+                raise
             finally:
                 self._fitness_evaluator = None
                 self._elapsed_time = self._get_elapsed_time()
@@ -317,7 +330,13 @@ class Population:
         :rtype: FitnessEvaluator
         """
         local_search = self._local_search and self._local_search.function
-        return FitnessEvaluator(self.evaluator, workers, local_search)
+        return FitnessEvaluator(
+            self.evaluator,
+            workers,
+            local_search,
+            timeout=self.config.evaluation_timeout,
+            fail_fast=self.config.on_error == "raise",
+        )
 
     def _evolve(self):
         """
@@ -567,6 +586,7 @@ class Population:
             "compatibility": self._get_compatibility(),
             "generation": self.generation,
             "evaluations": self._count_evaluations,
+            "failures": self._count_failures,
             "individuals": self._count_individuals,
             "elapsed_time": self._get_elapsed_time(),
             "stagnant_generations": self._stagnant_generations,
@@ -710,6 +730,7 @@ class Population:
             for record in state["history"]
         ]
         self._count_evaluations = state["evaluations"]
+        self._count_failures = state["failures"]
         self._count_individuals = state["individuals"]
         self._elapsed_time = state["elapsed_time"]
         self._stagnant_generations = state["stagnant_generations"]
@@ -761,6 +782,7 @@ class Population:
         record = {
             "generation": generation,
             "evaluations": self._count_evaluations,
+            "failures": self._count_failures,
             "elapsed_time": self._get_elapsed_time(),
             "best_fitness": best,
             "mean_fitness": mean,
@@ -824,10 +846,11 @@ class Population:
         hypervolume = ""
         if record.get("hypervolume") is not None:
             hypervolume = f"hypervolume {record['hypervolume']:.6g}, "
+        failures = f"{record['failures']} failures, " if record["failures"] else ""
         return (
             f"Generation {record['generation']}: {best}, "
             f"diversity {record['diversity']:.0%}, {hypervolume}"
-            f"{record['evaluations']} evaluations, {record['elapsed_time']:.1f} s"
+            f"{record['evaluations']} evaluations, {failures}{record['elapsed_time']:.1f} s"
         )
 
     def continue_running(self, generations: int):
@@ -2009,12 +2032,12 @@ class Population:
         :return: Coefficient of variation (std/abs(mean))
         :rtype: float
         """
-        mean_fitness = sum([ind.fitness for ind in self.population]) / len(
-            self.population
-        )
+        values = [ind.fitness for ind in self.population if isfinite(ind.fitness)]
+        if not values:
+            return 0.0
+        mean_fitness = sum(values) / len(values)
         std_fitness = sqrt(
-            sum([(ind.fitness - mean_fitness) ** 2 for ind in self.population])
-            / len(self.population)
+            sum([(value - mean_fitness) ** 2 for value in values]) / len(values)
         )
 
         if mean_fitness == 0:
@@ -2041,6 +2064,8 @@ class Population:
         :type population: numpy.ndarray
         :raises ValueError: If the number of values of the fitness is not the number of
             objectives
+        :raises Exception: If a solution can not be evaluated, unless on_error is
+            discard and there are not many of them in a row
         """
         repeated = {}
         for position, ind in enumerate(population):
@@ -2060,7 +2085,14 @@ class Population:
             if result is None:
                 continue
             self._count_evaluations += 1
-            result = self._check_fitness(result[0]), *result[1:]
+            if not isinstance(result, Failure):
+                fitness = self._check_fitness(result[0])
+                error = self._find_error(fitness, is_feasible=result[1] == 0)
+                result = Failure(error) if error else (fitness, *result[1:])
+            if isinstance(result, Failure):
+                result = self._handle_failure(inds[0].genes, result.error)
+            else:
+                self._failures_in_a_row = 0
             self._cache.add(key, result)
             for ind in inds:
                 ind.fitness, ind.violation, ind.data = result
@@ -2091,7 +2123,67 @@ class Population:
                 f"The fitness should have {number} values, one for each objective, but "
                 f"its shape is {np.shape(fitness)}"
             )
-        return tuple(float(value) for value in fitness)
+        return tuple(fitness)
+
+    @staticmethod
+    def _find_error(
+        fitness: Union[float, tuple], is_feasible: bool
+    ) -> Optional[Exception]:
+        """
+        Check that the fitness is a number, or several.
+
+        It can be NaN if the solution is infeasible, because then it is not used.
+
+        :param fitness: Fitness of an individual
+        :type fitness: Union[float, tuple]
+        :param is_feasible: If the individual does not violate the constraints
+        :type is_feasible: bool
+        :return: The error, or None if it is right
+        :rtype: Optional[Exception]
+        """
+        for value in fitness if isinstance(fitness, tuple) else (fitness,):
+            try:
+                is_number = not (isnan(float(value)) and is_feasible)
+            except (TypeError, ValueError):
+                is_number = False
+            if not is_number:
+                return ValueError(f"The fitness should be a number, but it is {value}")
+        return None
+
+    def _handle_failure(self, genes: np.ndarray, error: Exception) -> tuple:
+        """
+        Raise the error of a solution, or give it the worst possible result.
+
+        :param genes: Genes of the solution that could not be evaluated
+        :type genes: numpy.ndarray
+        :param error: The error
+        :type error: Exception
+        :return: Fitness, violation and data for the solution
+        :rtype: tuple
+        :raises Exception: The error, if on_error is raise or there are as many failures
+            in a row as individuals, because then the evaluator does not work at all
+        """
+        self._count_failures += 1
+        self._failures_in_a_row += 1
+        self.last_failure = {"genes": genes.copy(), "error": error}
+        text = np.array2string(genes, separator=", ", threshold=MAX_GENES_IN_ERRORS)
+        if self.config.on_error == "raise":
+            error.add_note(f"It happened with the genes {text}")
+            raise error
+        if self._failures_in_a_row >= self.population_size:
+            error.add_note(
+                f"The last {self._failures_in_a_row} solutions could not be evaluated. "
+                f"The last one has the genes {text}"
+            )
+            raise error
+        log.warning(
+            "Solution discarded, %s: %s. Genes: %s", type(error).__name__, error, text
+        )
+        worst = np.where(
+            np.array(self._optimization_objective) == "max", -np.inf, np.inf
+        )
+        fitness = tuple(worst.tolist()) if self._is_multiobjective else float(worst)
+        return fitness, np.inf, None
 
     # -------------------
     # Local search
@@ -2116,6 +2208,14 @@ class Population:
         selected = individuals[best_first[: self._local_search.size]]
         evaluator = self._fitness_evaluator or self._create_evaluator()
         solutions = evaluator.improve([ind.genes for ind in selected], self._deadline)
+        for ind, genes in zip(selected, solutions):
+            if isinstance(genes, Failure):
+                self._handle_failure(ind.genes, genes.error)
+        is_valid = [
+            genes is not None and not isinstance(genes, Failure) for genes in solutions
+        ]
+        selected = selected[is_valid]
+        solutions = [genes for genes, valid in zip(solutions, is_valid) if valid]
         improved = [
             Individual(
                 genes=self._check_genes("The result of the local search", genes),
@@ -2123,9 +2223,7 @@ class Population:
                 config=self.config,
             )
             for ind, genes in zip(selected, solutions)
-            if genes is not None
         ]
-        selected = [ind for ind, g in zip(selected, solutions) if g is not None]
         self._repair(improved)
         self._update_fitness(improved)
 
@@ -2347,6 +2445,10 @@ class Population:
         :rtype: numpy.ndarray
         """
         fitness_values = self._get_comparable_fitness(population)
+        finite = fitness_values[np.isfinite(fitness_values)]
+        if len(finite) == 0:
+            return np.full(len(population), 1 / len(population))
+        fitness_values = np.clip(fitness_values, finite.min(), finite.max())
         if self._optimization_objective == "max":
             distances = fitness_values - fitness_values.min()
         else:

@@ -10,6 +10,7 @@ from mango_genetic.tests.test_operators import build_config, sphere
 KEYS = {
     "generation",
     "evaluations",
+    "failures",
     "elapsed_time",
     "best_fitness",
     "mean_fitness",

@@ -165,11 +165,27 @@ class TestSelection(SeededTestCase):
         self.assertRaises(ValueError, Tournament, size=0)
         self.assertRaises(ValueError, build_config, selection=Tournament(size=21))
 
-    def test_fitness_that_is_not_finite_is_rejected(self):
-        config = build_config(selection="roulette")
-        population = Population(config, lambda genes: float("inf") * genes[0])
-        with np.errstate(invalid="ignore"):
-            self.assertRaises(ValueError, population.run)
+    def test_roulette_with_infinite_fitness(self):
+        infinite = float("inf")
+        for objective, expected in [
+            ("min", [0.5, 0.25, 0.125, 0.125]),
+            ("max", [0.5, 1, 2, 2]),
+        ]:
+            with self.subTest(objective=objective):
+                population = build_population(
+                    [1, 2, 3, infinite], selection="roulette", objective=objective
+                )
+                population.selection()
+                probs = {
+                    ind.fitness: prob
+                    for ind, prob in zip(
+                        population.population, population.selection_probs
+                    )
+                }
+                np.testing.assert_allclose(
+                    [probs[value] for value in [1, 2, 3, infinite]],
+                    np.array(expected) / sum(expected),
+                )
 
     def test_parents_follow_the_selection_probabilities(self):
         population = build_population(range(1, 5), selection="rank")

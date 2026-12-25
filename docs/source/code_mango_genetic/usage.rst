@@ -446,6 +446,40 @@ There are some things to take into account when using several processes:
 - Each process has its own copy of the problem, so changes made to it or to the genes while calculating the fitness are lost.
 - The fitness has to depend only on the genes. If it uses random numbers the results can not be reproduced.
 
+Evaluations that fail
+=====================
+
+By default, the algorithm stops with the original error if the evaluation of a solution raises an exception, if its fitness is not a number (NaN) or if its process dies. The error has a note with the genes of the solution, which are also in :attr:`last_failure`, and the best solution found until then is still in :attr:`best`.
+
+In a long run, or when the solutions are evaluated with a simulator that fails sometimes, it can be better to continue with the other ones:
+
+.. code-block:: python
+
+    config = GeneticConfig(
+        objective="min",
+        encoding=Real(length=20, lower=-5, upper=5),
+        crossover="sbx",
+        workers=4,
+        on_error="discard",
+        evaluation_timeout=60,
+    )
+    population = Population(config, simulate)
+    population.run()
+    print(population.history[-1]["failures"], population.last_failure)
+
+With ``on_error="discard"``, a solution that can not be evaluated is worse than any other one: it is infeasible with an infinite violation. A warning is logged for each of them, and the history has how many there are. If as many solutions in a row as ``population_size`` fail, the evaluator does not work at all, so the last error is raised anyway.
+
+With ``evaluation_timeout``, the evaluations that take longer are stopped and count as failures, with a ``TimeoutError``. It is the only way to stop a solution that hangs, because ``time_limit`` waits for the evaluations that have started. To be able to stop them, the solutions are evaluated in another process even with ``workers=1``.
+
+There are some things to take into account:
+
+- An infinite fitness is valid, and it is not a failure. A solution that violates the constraints can also have a fitness that is not a number, because it is not used.
+- The solutions that fail are remembered like the others, so they are not evaluated again. If they could work in another moment, use ``cache_size=0``.
+- If a process dies or takes too long with several solutions, all of them are evaluated again one by one, to discard only the wrong one.
+- The errors of ``local_search`` are treated in the same way, but it does not have a maximum time. The errors of the other functions, such as ``repair``, always stop the algorithm.
+- With islands, the maximum time can not be used, and the algorithm stops if one of their processes dies.
+- Inside a daemonic process, such as the workers of Celery, it is not possible to start other processes. The solutions are evaluated in the current one, with a warning in the log.
+
 Islands
 =======
 
