@@ -85,6 +85,23 @@ class Population:
                 f"Encoding {self._encoding} not supported for crossover type {self._crossover_type}"
             )
 
+        min_gene_length = {"one-split": 2, "two-split": 3}.get(self._crossover_type, 1)
+        if self._gene_length < min_gene_length:
+            raise ConfigurationError(
+                f"Crossover type {self._crossover_type} needs at least {min_gene_length} "
+                f"genes, but gene_length is {self._gene_length}"
+            )
+
+        if (
+            self._replacement_type == "only-offspring"
+            and self._offspring_size < self.population_size
+        ):
+            raise ConfigurationError(
+                f"Replacement type only-offspring needs offspring_size "
+                f"({self._offspring_size}) to be at least population_size "
+                f"({self.population_size})"
+            )
+
     # -------------------
     # Property methods
     # -------------------
@@ -158,8 +175,8 @@ class Population:
             self.crossover()
             self.mutate()
             self.update_population()
-            self.replace()
             self.update_best()
+            self.replace()
             self.stop()
             self.generation += 1
 
@@ -324,12 +341,15 @@ class Population:
         Update the best individual in the population.
 
         Identifies and stores the best individual based on the optimization
-        objective (maximization or minimization) and their fitness value.
+        objective (maximization or minimization) and their fitness value. Both the
+        current population and the offspring are considered, so it has to be called
+        before the replacement phase to not miss offspring that do not survive.
         """
+        candidates = np.concatenate((self.population, self.offspring))
         if self._optimization_objective == "max":
-            current_best = max(self.population, key=lambda x: x.fitness)
+            current_best = max(candidates, key=lambda x: x.fitness)
         else:
-            current_best = min(self.population, key=lambda x: x.fitness)
+            current_best = min(candidates, key=lambda x: x.fitness)
 
         if self.best is None:
             self.best = current_best
@@ -389,23 +409,10 @@ class Population:
         Note: This method may reduce genetic diversity if k is small compared
         to the population size.
         """
-        temp = np.argsort(
-            np.array([self.extract_fitness(obj) for obj in self.population])
-        )
-
-        if self._optimization_objective == "max":
-            temp = self.population_size - 1 - temp
-
-        self.population = self.population[temp]
-
-        self.selection_probs = np.concatenate(
-            (
-                np.ones(self._elitism_size),
-                np.zeros(self.population_size - self._elitism_size),
-            ),
-        )
-
-        self.selection_probs = self.selection_probs / sum(self.selection_probs)
+        self.population = self.population[self._best_first(self.population)]
+        elite = min(self._elitism_size, self.population_size)
+        self.selection_probs = np.zeros(self.population_size)
+        self.selection_probs[:elite] = 1 / elite
 
     def _rank_selection(self):
         """
@@ -415,16 +422,7 @@ class Population:
         in the population, with higher-ranked individuals having higher
         selection probability.
         """
-        fitness_values = np.array(
-            [self.extract_fitness(obj) for obj in self.population]
-        )
-        temp = np.argsort(fitness_values)
-
-        if self._optimization_objective == "min":
-            temp = self.population_size - 1 - temp
-
-        self.population = self.population[temp]
-
+        self.population = self.population[self._best_first(self.population)]
         self.selection_probs = (
             self._rank_pressure
             - (2 * self._rank_pressure - 2)
@@ -439,54 +437,24 @@ class Population:
         Assigns selection probabilities based on the order of individuals
         in the population, with better individuals having higher probability.
         """
-        temp = np.argsort(
-            np.array([self.extract_fitness(obj) for obj in self.population])
-        )
-
-        if self._optimization_objective == "min":
-            temp = self.population_size - 1 - temp
-
-        self.selection_probs = (temp + 1) / (
-            len(self.population) * (len(self.population) + 1) / 2
-        )
+        size = len(self.population)
+        self.selection_probs = np.empty(size)
+        self.selection_probs[self._best_first(self.population)] = np.arange(
+            size, 0, -1
+        ) / (size * (size + 1) / 2)
 
     def _roulette_selection(self):
         """
         Perform roulette wheel selection.
 
         Assigns selection probabilities proportional to fitness values,
-        with better individuals having higher probability of selection.
+        with better individuals having higher probability of selection. If all
+        individuals have the same fitness they all get the same probability.
         """
-        fitness_values = np.array(
-            [self.extract_fitness(obj) for obj in self.population]
-        )
-        temp = np.argsort(fitness_values)
-        fitness_values = fitness_values[temp]
-
-        self.population = self.population[temp]
-
-        max_fitness = self.population.item(-1).fitness
-        min_fitness = self.population.item(0).fitness
-
-        if self._optimization_objective == "max":
-            ref_fitness = min_fitness
-            self.selection_probs = fitness_values - ref_fitness
-
-        else:
-            ref_fitness = max_fitness
-            self.selection_probs = ref_fitness - fitness_values
-
-        # The last one will have probability zero, but we want to add some small probability.
-        # It is going to be half of the second to last
-        self.selection_probs[np.where(self.selection_probs == 0)] = (
-            self.selection_probs[
-                np.argmin(self.selection_probs[np.where(self.selection_probs > 0)])
-            ]
-            / 2
-        )
-
-        # Then we make sure that it adds up to one
-        self.selection_probs = self.selection_probs / sum(self.selection_probs)
+        self.population = self.population[
+            np.argsort([self.extract_fitness(obj) for obj in self.population])
+        ]
+        self.selection_probs = self._fitness_proportional_probs(self.population)
 
     def _tournament_selection(self):
         """
@@ -496,29 +464,19 @@ class Population:
         with the winner being selected based on fitness. Selection probability
         is proportional to the number of tournament wins.
         """
-        self.selection_probs = np.zeros(self.population_size)
+        wins = np.zeros(self.population_size)
         fitness_values = np.array(
             [self.extract_fitness(obj) for obj in self.population]
         )
+        find_winner = np.argmax if self._optimization_objective == "max" else np.argmin
+
         for _ in range(self._offspring_size * 2):
-            temp = np.zeros(self.population_size)
             individuals = np.random.choice(
                 self.population_size, size=self._tournament_size, replace=False
             )
+            wins[individuals[find_winner(fitness_values[individuals])]] += 1
 
-            temp[individuals] = 1
-            temp = temp * fitness_values
-
-            if self._optimization_objective == "max":
-                temp[np.where(temp == 0)] = -np.inf
-                winner = np.argmax(temp)
-            else:
-                temp[np.where(temp == 0)] = np.inf
-                winner = np.argmin(temp)
-
-            self.selection_probs[winner] += 1
-
-        self.selection_probs = self.selection_probs / np.sum(self.selection_probs)
+        self.selection_probs = wins / np.sum(wins)
 
     def _boltzmann_selection(self):
         """
@@ -580,10 +538,10 @@ class Population:
         gets genes from parent 1 before the split and from parent 2 after the split,
         while the second offspring gets the opposite combination.
         """
-        while len(self.offspring) < len(self.population):
+        while len(self.offspring) < self._offspring_size:
             p1, p2 = self._select_parents()
 
-            split = randint(1, self._gene_length - 2)
+            split = randint(1, self._gene_length - 1)
             offspring_1 = np.concatenate((p1.genes[:split], p2.genes[split:]))
             offspring_2 = np.concatenate((p2.genes[:split], p1.genes[split:]))
 
@@ -599,13 +557,11 @@ class Population:
         offspring gets genes from parent 1 in the outer segments and from parent 2
         in the middle segment, while the second offspring gets the opposite combination.
         """
-        while len(self.offspring) < len(self.population):
+        while len(self.offspring) < self._offspring_size:
             p1, p2 = self._select_parents()
 
-            split_1 = randint(1, self._gene_length - 3)
-            split_2 = randint(split_1 + 1, self._gene_length - 2)
-
-            split_1, split_2 = sorted([split_1, split_2])
+            split_1 = randint(1, self._gene_length - 2)
+            split_2 = randint(split_1 + 1, self._gene_length - 1)
 
             offspring_1 = np.concatenate(
                 (p1.genes[:split_1], p2.genes[split_1:split_2], p1.genes[split_2:])
@@ -626,7 +582,7 @@ class Population:
         from parent 1 where the mask is 1 and from parent 2 where the mask is 0.
         The second offspring gets the opposite combination.
         """
-        while len(self.offspring) < len(self.population):
+        while len(self.offspring) < self._offspring_size:
             p1, p2 = self._select_parents()
 
             random_indices = np.random.choice([0, 1], size=self._gene_length)
@@ -649,7 +605,7 @@ class Population:
         Note: This method is only applicable for real-valued encoding.
         """
 
-        while len(self.offspring) < len(self.population):
+        while len(self.offspring) < self._offspring_size:
             p1, p2 = self._select_parents()
 
             offspring_1 = (p1.genes + p2.genes) / 2
@@ -671,7 +627,7 @@ class Population:
 
         Note: This method is only applicable for real-valued encoding.
         """
-        while len(self.offspring) < len(self.population):
+        while len(self.offspring) < self._offspring_size:
             p1, p2 = self._select_parents()
 
             max_c = np.maximum(p1.genes, p2.genes)
@@ -696,7 +652,7 @@ class Population:
 
         Note: This method is only applicable for real-valued encoding.
         """
-        while len(self.offspring) < len(self.population):
+        while len(self.offspring) < self._offspring_size:
             p1, p2 = self._select_parents()
 
             max_c = np.maximum(p1.genes, p2.genes)
@@ -725,7 +681,7 @@ class Population:
         Note: This method is only applicable for real-valued encoding.
         """
 
-        while len(self.offspring) < len(self.population):
+        while len(self.offspring) < self._offspring_size:
             # First we select three parents. The first two are going to be the primary search space,
             # while the third is going to create the secondary search space with the midpoint between parents 1 and 2
             p1, p2, p3 = self._select_parents(n=3)
@@ -756,8 +712,8 @@ class Population:
 
             # Random vector based in the basis of the distance between the third parent and the primary search space
             # then we substract the component of the primary search
-            t = np.random.normal(0, (distance * sigma_eta) ** 2, self._gene_length)
-            t = t - np.dot(t, dist_p1p2_unit) * dist_p1p2
+            t = np.random.normal(0, distance * sigma_eta, self._gene_length)
+            t = t - np.dot(t, dist_p1p2_unit) * dist_p1p2_unit
 
             # and we add the parallel component
             t = t + np.random.normal(0, sigma_xi) * dist_p1p2
@@ -784,15 +740,18 @@ class Population:
         Add a new offspring individual to the offspring array.
 
         Creates a new individual with the specified genes and parent information,
-        assigns it a unique index, and adds it to the offspring population.
+        assigns it a unique index, and adds it to the offspring population. Once the
+        offspring population has reached offspring_size the genes are discarded, as
+        some crossovers create more children than needed in their last iteration.
 
         :param genes: Genetic information for the new offspring
         :type genes: numpy.ndarray
         :param parents: Parent individuals of the offspring
         :type parents: tuple
         """
+        if len(self.offspring) >= self._offspring_size:
+            return
         self._count_individuals += 1
-
         offspring = Individual(
             genes=genes,
             idx=self._count_individuals,
@@ -847,8 +806,11 @@ class Population:
 
         Computes the ratio of standard deviation to mean fitness, which
         indicates the relative variability in fitness values across the population.
+        The absolute value of the mean is used so that the result does not depend on
+        the sign of the fitness. If the mean is zero the result is infinite, or zero
+        when there is no variability at all.
 
-        :return: Coefficient of variation (std/mean)
+        :return: Coefficient of variation (std/abs(mean))
         :rtype: float
         """
         mean_fitness = sum([ind.fitness for ind in self.population]) / len(
@@ -859,7 +821,9 @@ class Population:
             / len(self.population)
         )
 
-        return std_fitness / mean_fitness
+        if mean_fitness == 0:
+            return 0.0 if std_fitness == 0 else float("inf")
+        return std_fitness / abs(mean_fitness)
 
     # -------------------
     # Update fitness
@@ -901,9 +865,13 @@ class Population:
         Implement offspring-only replacement strategy.
 
         Completely replaces the current population with the offspring,
-        discarding all individuals from the previous generation.
+        discarding all individuals from the previous generation. If there are more
+        offspring than population_size only the best ones are kept.
         """
         self.population = self.offspring
+        if len(self.population) > self.population_size:
+            best_first = self._best_first(self.population)
+            self.population = self.population[best_first[: self.population_size]]
         self.offspring = np.array([], dtype=Individual)
 
     def _elitist_replacement(self):
@@ -914,15 +882,8 @@ class Population:
         to form the next generation, ensuring the best solutions are preserved.
         """
         self.population = np.concatenate((self.population, self.offspring))
-        temp = np.argsort(
-            np.array([self.extract_fitness(obj) for obj in self.population])
-        )
-
-        if self._optimization_objective == "max":
-            temp = self.population_size - 1 - temp
-
-        self.population = self.population[temp][: self.population_size]
-
+        best_first = self._best_first(self.population)
+        self.population = self.population[best_first[: self.population_size]]
         self.offspring = np.array([], dtype=Individual)
 
     def _elitist_stochastic_replacement(self):
@@ -933,36 +894,10 @@ class Population:
         with better individuals having higher probability of survival to the next generation.
         """
         self.population = np.concatenate((self.population, self.offspring))
-
-        fitness_values = np.array(
-            [self.extract_fitness(obj) for obj in self.population]
-        )
-        temp = np.argsort(fitness_values)
-        fitness_values = fitness_values[temp]
-
-        self.population = self.population[temp]
-
-        max_fitness = self.population.item(-1).fitness
-        min_fitness = self.population.item(0).fitness
-
-        if self._optimization_objective == "max":
-            ref_fitness = min_fitness
-            self._replacement_probs = fitness_values - ref_fitness
-
-        else:
-            ref_fitness = max_fitness
-            self._replacement_probs = ref_fitness - fitness_values
-
-        self._replacement_probs[np.where(self._replacement_probs == 0)] = (
-            self._replacement_probs[
-                np.argmin(
-                    self._replacement_probs[np.where(self._replacement_probs > 0)]
-                )
-            ]
-            / 2
-        )
-
-        self._replacement_probs = self._replacement_probs / sum(self._replacement_probs)
+        self.population = self.population[
+            np.argsort([self.extract_fitness(obj) for obj in self.population])
+        ]
+        self._replacement_probs = self._fitness_proportional_probs(self.population)
 
         self.population = np.random.choice(
             self.population,
@@ -971,11 +906,59 @@ class Population:
             p=self._replacement_probs,
         )
 
-        self.offspring = []
+        self.offspring = np.array([], dtype=Individual)
 
     # -------------------
-    # Sort function
+    # Fitness functions
     # -------------------
+    def _best_first(self, population: np.ndarray) -> np.ndarray:
+        """
+        Get the positions that sort a population from best to worst individual.
+
+        Takes into account the optimization objective, so the first position is the
+        lowest fitness when minimizing and the highest fitness when maximizing.
+
+        :param population: Array of evaluated individuals
+        :type population: numpy.ndarray
+        :return: Positions of the individuals from best to worst
+        :rtype: numpy.ndarray
+        """
+        fitness_values = np.array(
+            [self.extract_fitness(obj) for obj in population], dtype=float
+        )
+        if self._optimization_objective == "max":
+            fitness_values = -fitness_values
+        return np.argsort(fitness_values)
+
+    def _fitness_proportional_probs(self, population: np.ndarray) -> np.ndarray:
+        """
+        Calculate probabilities proportional to the fitness of each individual.
+
+        The fitness is measured as the distance to the worst individual. The worst
+        individuals would have a probability of zero, so they are given half of the
+        smallest positive distance instead. If all the individuals have the same
+        fitness then all of them get the same probability.
+
+        :param population: Array of evaluated individuals
+        :type population: numpy.ndarray
+        :return: Probability of each individual, in the same order as the population
+        :rtype: numpy.ndarray
+        """
+        fitness_values = np.array(
+            [self.extract_fitness(obj) for obj in population], dtype=float
+        )
+        if self._optimization_objective == "max":
+            distances = fitness_values - fitness_values.min()
+        else:
+            distances = fitness_values.max() - fitness_values
+
+        positive = distances > 0
+        if not positive.any():
+            return np.full(len(distances), 1 / len(distances))
+
+        distances[~positive] = distances[positive].min() / 2
+        return distances / distances.sum()
+
     @staticmethod
     def extract_fitness(obj):
         """

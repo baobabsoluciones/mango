@@ -6,6 +6,28 @@ and this project adheres to `Semantic Versioning <https://semver.org/spec/v2.0.0
 [Unreleased]
 ------------
 
+Fixed
+-----
+- ``elitist`` replacement kept the wrong individuals when maximizing
+- ``rank`` selection favoured the worst individuals; ``order`` and ``elitism`` selection used wrong positions when the population was not sorted
+- ``tournament`` selection could never choose an individual with a fitness of exactly 0
+- ``best`` could miss the best evaluated solution with ``random`` and ``elitist-stochastic`` replacement
+- Missing optional parameters now use their documented default value instead of ``None``
+- ``roulette`` selection and ``elitist-stochastic`` replacement no longer fail when all individuals have the same fitness, and the worst individual no longer gets a probability of zero when maximizing
+- ``gaussian`` crossover: the spread of the children is now proportional to the distance between parents
+- ``one-split`` and ``two-split`` crossover can now cut before the last gene, and work with 2 and 3 genes respectively
+- ``only-offspring`` replacement keeps the population size constant with an odd population size or ``linear`` crossover
+- ``integer`` encoding failed on Python 3.12 when mutating
+- A mutation rate of 1 caused an infinite loop
+- ``adaptative`` mutation control failed with a mean fitness of 0 and was inverted with a negative mean
+
+Changed
+-------
+- ``offspring_size`` is now respected (it was ignored). If it is not set it is still equal to ``population_size``. With ``only-offspring`` replacement it can not be smaller than ``population_size``
+- An individual receives at most ``gene_length`` mutations per generation
+- The ``categorical`` encoding, which was never implemented, is now rejected when the configuration is loaded
+- Results obtained with a fixed random seed can differ from previous versions
+
 [1.0.3] - 2026-10-27
 --------------------
 

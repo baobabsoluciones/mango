@@ -13,9 +13,9 @@ First we need to import the GA module and the Ackley function:
     from mango_genetic.population import Population
     from mango_genetic.config import GeneticBaseConfig
 
-Then we have to define the configuration that we are going to use on a `.yml` file. We can write the following configuration to a file called `ackley.cfg`:
+Then we have to define the configuration that we are going to use in a `.cfg` file. We can write the following configuration to a file called `ackley.cfg`:
 
-.. code-block:: yaml
+.. code-block:: ini
 
     [main]
     population_size         = 50
@@ -58,17 +58,17 @@ Once the model has finished we can get the best individual, its fitness and solu
 
 .. code-block:: python
 
-    best_individual = population.best.individual
-    best_fitness = best_inidividual.fitness
+    best_individual = population.best
+    best_fitness = best_individual.fitness
     best_solution = best_individual.genes
 
-As it can be seen running a genetic algorithm to optimize a function is very easy and requires a few lines of code. In order to use any other function we can just have a method that receives the genes (as the :meth:`ackley<mango.benchmark.optimization.ackley.ackley>` function does) or we can use the :class:`Problem<mango.models.genetic.problem.Problem>`, creating a subclass and defining the :meth:`calculate_fitness<mango.models.genetic.problem.Problem.calculate_fitness>` method.
+As it can be seen running a genetic algorithm to optimize a function is very easy and requires a few lines of code. In order to use any other function we can just have a method that receives the genes (as the :meth:`ackley<mango.benchmark.optimization.ackley.ackley>` function does) or we can use the :class:`Problem<mango_genetic.problem.Problem>`, creating a subclass and defining the :meth:`calculate_fitness<mango_genetic.problem.Problem.calculate_fitness>` method.
 
 This would be done as follows:
 
 .. code-block:: python
 
-    from mango.models.genetic.problem import Problem
+    from mango_genetic.problem import Problem
 
     class MyProblem(Problem):
         def calculate_fitness(self, genes):

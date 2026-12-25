@@ -12,7 +12,7 @@ Features
 --------
 
 **Individual Management**
-- Base classes for representing individuals with different encoding types (real, binary, integer, categorical)
+- Base classes for representing individuals with different encoding types (real, binary, integer)
 
 **Population Control**
 - Population management with configurable size and generation limits

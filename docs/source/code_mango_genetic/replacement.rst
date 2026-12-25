@@ -19,21 +19,21 @@ Random replacement
 
 In this replacement process the population of the next generation is randomly selected among the current generation and the children.
 
-It is implemented on the :meth:`random_replacement<mango.models.genetic.population.Population._random_replacement>` method.
+It is implemented on the :meth:`random_replacement<mango_genetic.population.Population._random_replacement>` method.
 
 Offspring replacement
 ~~~~~~~~~~~~~~~~~~~~~
 
 In this replacement process the population of the next generation is composed by the children only.
 
-It is implemented on the :meth:`offspring_replacement<mango.models.genetic.population.Population._offspring_replacement>` method.
+It is implemented on the :meth:`offspring_replacement<mango_genetic.population.Population._offspring_replacement>` method.
 
 Elitism replacement
 ~~~~~~~~~~~~~~~~~~~
 
 In this replacement process the population of the next generation is composed by the best individuals of the current generation and the children.
 
-It is implemented on the :meth:`elitism_replacement<mango.models.genetic.population.Population._elitist_replacement>` method.
+It is implemented on the :meth:`elitism_replacement<mango_genetic.population.Population._elitist_replacement>` method.
 
 Elitist stochastic replacement
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -42,4 +42,4 @@ In this replacement process the population of the next generation is selected ra
 
 The probability of being selected is calculated in the same method as the one used on the :ref:`roulette-wheel-selection-label`.
 
-It is implemented on the :meth:`elistist_stochastic_replacement<mango.models.genetic.population.Population._elitist_stochastic_replacement>` method.
+It is implemented on the :meth:`elistist_stochastic_replacement<mango_genetic.population.Population._elitist_stochastic_replacement>` method.

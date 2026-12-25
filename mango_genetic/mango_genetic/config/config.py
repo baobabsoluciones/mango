@@ -47,7 +47,6 @@ class GeneticBaseConfig(BaseConfig):
                 "mutation_base_rate",
                 float,
                 0.1,
-                required=False,
                 min_value=0,
                 max_value=1,
             ),
@@ -59,23 +58,22 @@ class GeneticBaseConfig(BaseConfig):
             ConfigParameter("gene_max_value", float),
         ],
         "selection": [
-            ConfigParameter("elitism_size", int, 20, required=False),
-            ConfigParameter("tournament_size", int, 2, required=False),
+            ConfigParameter("elitism_size", int, 20),
+            ConfigParameter("tournament_size", int, 2),
             ConfigParameter(
                 "rank_pressure",
                 float,
                 2.0,
-                required=False,
                 min_value=1.0,
                 max_value=2.0,
             ),
         ],
         "crossover": [
             ConfigParameter("offspring_size", int, 100, required=False),
-            ConfigParameter("blend_expansion", float, 0.1, required=False),
+            ConfigParameter("blend_expansion", float, 0.1),
         ],
         "mutation": [
-            ConfigParameter("generation_adaptative", int, default=10, required=False),
+            ConfigParameter("generation_adaptative", int, default=10),
         ],
     }
 

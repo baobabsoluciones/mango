@@ -17,7 +17,7 @@ Key concepts in selection implementation
 Mango's selection process has to be separated in two steps:
 
 - First, we calculate the selection probabilities for each individual in the population. This is done by the selected selection process on the configuration of the algorithm. The different selection processes will be explained in the following section.
-- Secondly, based on the probabilities, a method is called to select the parents needed for the crossover (typically 2). The method used here is the :meth:`_select_parents<mango.models.genetic.population.Population._select_parents>` method.
+- Secondly, based on the probabilities, a method is called to select the parents needed for the crossover (typically 2). The method used here is the :meth:`_select_parents<mango_genetic.population.Population._select_parents>` method.
 
 Selection processes
 ====================
@@ -30,7 +30,7 @@ In this selection process the probability of selection of each parent is the sam
 .. caution::
     This selection process is not recommended as it does not take into account the fitness of the individuals and it can lead to a very slow convergence.
 
-This selection process is implemented in the method: :meth:`_random_selection<mango.models.genetic.population.Population._random_selection>`.
+This selection process is implemented in the method: :meth:`_random_selection<mango_genetic.population.Population._random_selection>`.
 
 Elitism selection
 ~~~~~~~~~~~~~~~~~
@@ -42,7 +42,7 @@ In this selection process the :math:`k` best individuals are assigned the same p
 
     If :math:`k` is equal to the population size, this selection process is equivalent to the random selection process.
 
-This selection process is implemented in the method: :meth:`_elitism_selection<mango.models.genetic.population.Population._elitism_selection>`.
+This selection process is implemented in the method: :meth:`_elitism_selection<mango_genetic.population.Population._elitism_selection>`.
 
 Rank selection
 ~~~~~~~~~~~~~~
@@ -52,7 +52,7 @@ This selection process assigns a selection probability to each individual based 
 .. math::
     p_i = \frac{1}{n} * \left( s - (2s -2)\frac{i-1}{n-1} \right)
 
-where :math:`s` is the selection pressure or rank pressure (usually 2), :math:`n` the size of the population and :math:`i` is the rank of the individual, a value between :math:`1` and :math:`n`, where the best individual has rank :math:`n` and the worst rank :math:`1`.
+where :math:`s` is the selection pressure or rank pressure (usually 2), :math:`n` the size of the population and :math:`i` is the rank of the individual, a value between :math:`1` and :math:`n`, where the best individual has rank :math:`1` and the worst rank :math:`n`.
 
 .. tip::
     The las individual in the population is going to have a probability of selection zero.
@@ -60,7 +60,7 @@ where :math:`s` is the selection pressure or rank pressure (usually 2), :math:`n
 .. caution::
     If the rank pressure is set up to 1 this selection process es equivalent to the random selection process.
 
-This selection process is implemented in the method: :meth:`_rank_selection<mango.models.genetic.population.Population._rank_selection>`.
+This selection process is implemented in the method: :meth:`_rank_selection<mango_genetic.population.Population._rank_selection>`.
 
 The rank pressure is a parameter that can be set up in the configuration of the algorithm. The default value is 2. The name of the parameter is ``rank_pressure``.
 
@@ -77,7 +77,7 @@ where :math:`n` the size of the population and :math:`i` is the order of the ind
 .. tip::
     The probabilities assigned to each individual are very similar to those calculated by the rank selection (with rank pressure 2) but the last individual does have a probability of being selected in this case.
 
-This selection process is implemented in the method: :meth:`_order_selection<mango.models.genetic.population.Population._order_selection>`.
+This selection process is implemented in the method: :meth:`_order_selection<mango_genetic.population.Population._order_selection>`.
 
 .. _roulette-wheel-selection-label:
 
@@ -103,7 +103,7 @@ Based on these formulas the worst individual should not have a selection probabi
 Tournament selection
 ~~~~~~~~~~~~~~~~~~~~
 
-In this selection process a group of size :math:`k` set by the parameter :attr:`_tournament_size<mango.models.genetic.population.Population._tournament_size>` is randomly selected from the population. The individual with the best fitness in this group is awarded a win in their tournament. Then the selection probability is calculated based on the amount of wins each individual has and the total number of tournaments. The selection probability is calculated as:
+In this selection process a group of size :math:`k` set by the parameter :attr:`_tournament_size<mango_genetic.population.Population._tournament_size>` is randomly selected from the population. The individual with the best fitness in this group is awarded a win in their tournament. Then the selection probability is calculated based on the amount of wins each individual has and the total number of tournaments. The selection probability is calculated as:
 
 .. math::
     p_i = \frac{w_i}{\sum_{j=1}^{n} w_j}
@@ -113,7 +113,7 @@ where :math:`w_i` is the number of wins of the individual :math:`i` and :math:`n
 .. tip::
     This selection process can be a process to control the diversity as well, as the bigger the tournament size the less diversity there is going to be among the possible parents so less diversity among the future children that can pass to the next generation.
 
-This selection process is implemented in the method: :meth:`_tournament_selection<mango.models.genetic.population.Population._tournament_selection>`.
+This selection process is implemented in the method: :meth:`_tournament_selection<mango_genetic.population.Population._tournament_selection>`.
 
 To select this selection process the parameter :attr:`selection` in the config has to be set up to be ``tournament``.
 
@@ -127,4 +127,4 @@ Parent selection
 
 Once each possible parent has a selection probability assigned to it a process is called to randomly select the number of parents needed (by default its 2). This process makes sure that the parents have different genes or genotype so that the crossover can have a chance to generate children with new genes.
 
-If after a certain number of tries the process is not able to find a set of parents with different genes, the genetic algorithm stops and an exception is raised. This exception is of type :class:`GeneticDiversity<mango.models.genetic.shared.exceptions.GeneticDiversity>`.
+If after a certain number of tries the process is not able to find a set of parents with different genes, the genetic algorithm stops and an exception is raised. This exception is of type :class:`GeneticDiversity<mango_genetic.shared.exceptions.GeneticDiversity>`.

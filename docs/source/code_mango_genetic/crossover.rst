@@ -16,7 +16,7 @@ In conclusion, crossover is a fundamental component of genetic algorithms, playi
 Crossover processes
 ===================
 
-In mango there is several crossover processes implemented that can be used for the different types of encodings that the :class:`Individual<mango.models.genetic.individual.Individual>` class supports.
+In mango there is several crossover processes implemented that can be used for the different types of encodings that the :class:`Individual<mango_genetic.individual.Individual>` class supports.
 
 .. _one-split-label:
 
@@ -136,7 +136,7 @@ Then the first child gets generated from randomly sampling from a uniform distri
 .. math::
     [\text{min}(\text{parent}_1, \text{parent}_2) - \alpha \cdot \text{interval}, \text{max}(\text{parent}_1, \text{parent}_2) + \alpha \cdot \text{interval}]
 
-Where :math:`\alpha` is a parameter that controls the expansion of the interval and is set to 0.5 by default. To change its value we have to change the parameter :attr:`blend_expansion<mango.models.genetic.population.Population.blend_expansion>`.
+Where :math:`\alpha` is a parameter that controls the expansion of the interval and is set to 0.1 by default. To change its value we have to change the parameter :attr:`blend_expansion<mango_genetic.population.Population.blend_expansion>`.
 
 .. tip::
     If the parameter is set to 0 then the first child is generated in the same way as the flat crossover.

@@ -43,7 +43,7 @@ This coefficient is calculated as follows:
 
 .. math::
 
-    CV = \frac{\sigma}{\mu}
+    CV = \frac{\sigma}{|\mu|}
 
 Where :math:`\\sigma` is the standard deviation and :math:`\\mu` is the mean of the population.
 

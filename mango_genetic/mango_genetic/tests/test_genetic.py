@@ -89,9 +89,9 @@ class TestBaseGeneticAlgorithms(TestCase):
         population = Population(config, bukin_function_6)
         population.run()
 
-        solution = np.array([-4.01487863, 0.16113293])
+        solution = np.array([4.96551217, 0.24655367])
 
-        self.assertAlmostEqual(population.best.fitness, 0.83167899874918)
+        self.assertAlmostEqual(population.best.fitness, 0.45686631090361407)
         for position, value in enumerate(population.best.genes):
             self.assertAlmostEqual(value, solution[position])
 
@@ -105,20 +105,20 @@ class TestBaseGeneticAlgorithms(TestCase):
 
         solution = np.array(
             [
-                423.84323733,
-                397.64066193,
-                401.07783185,
-                415.25263103,
-                419.4001648,
-                -294.03490652,
-                411.03999641,
-                412.2421277,
-                421.1858874,
-                -312.37216189,
+                408.13229335,
+                426.40344476,
+                400.68298844,
+                -300.70389625,
+                428.76854404,
+                -293.70795671,
+                414.52276939,
+                414.53043413,
+                419.37871927,
+                391.33552802,
             ]
         )
 
-        self.assertEqual(population.best.fitness, 400.2343490511935)
+        self.assertAlmostEqual(population.best.fitness, 444.8141071010941)
         for position, value in enumerate(population.best.genes):
             self.assertAlmostEqual(value, solution[position])
 
@@ -126,20 +126,20 @@ class TestBaseGeneticAlgorithms(TestCase):
 
         solution = np.array(
             [
-                423.843238,
-                397.90963535,
-                420.94129611,
-                414.48381684,
-                419.40038507,
-                421.49046255,
-                421.1953659,
-                412.24212787,
-                421.08188928,
-                392.03078943,
+                410.24510915,
+                425.87479563,
+                400.68276399,
+                420.71822559,
+                423.77159484,
+                424.41816234,
+                420.97653647,
+                414.53214807,
+                420.30203778,
+                421.90554722,
             ]
         )
 
-        self.assertEqual(population.best.fitness, 180.97263523307947)
+        self.assertAlmostEqual(population.best.fitness, 75.72409228901779)
         for position, value in enumerate(population.best.genes):
             self.assertAlmostEqual(value, solution[position])
 
@@ -150,9 +150,9 @@ class TestBaseGeneticAlgorithms(TestCase):
         population = Population(config, cross_in_tray)
         population.run()
 
-        solution = np.array([1.36455618, 1.21460728])
+        solution = np.array([-1.28268239, -1.34508251])
 
-        self.assertAlmostEqual(population.best.fitness, -2.0603701279263484)
+        self.assertAlmostEqual(population.best.fitness, -2.0620878558922326)
         for position, value in enumerate(population.best.genes):
             self.assertAlmostEqual(value, solution[position])
 
@@ -170,13 +170,13 @@ class TestBaseGeneticAlgorithms(TestCase):
         problem = CustomProblem()
 
         population = Population(config, problem)
-        self.assertRaises(GeneticDiversity, population.run)
+        population.run()
 
         solution = np.array(
-            [48.50515125, 99.77861667, 94.66805598, -99.69796702, 6.61408047]
+            [99.18592483, 96.15737176, 98.39969786, -82.72070035, 3.04228211]
         )
 
-        self.assertAlmostEqual(population.best.fitness, -457.98922211094884)
+        self.assertAlmostEqual(population.best.fitness, -506.9909063636027)
         for position, value in enumerate(population.best.genes):
             self.assertAlmostEqual(value, solution[position])
 
@@ -190,20 +190,20 @@ class TestBaseGeneticAlgorithms(TestCase):
 
         solution = np.array(
             [
-                -0.09185608,
-                -0.13252748,
-                -0.10730447,
-                0.12614708,
-                1.04408277,
-                1.11082311,
-                -1.05350175,
+                -0.09759282,
+                1.10875152,
+                0.98457576,
+                0.07947124,
+                0.05470027,
+                0.09434193,
+                -1.05767116,
                 -0.05136119,
-                -1.05360946,
-                -0.05395838,
+                0.01416887,
+                -0.00422808,
             ]
         )
 
-        self.assertAlmostEqual(population.best.fitness, 19.57820108369802)
+        self.assertAlmostEqual(population.best.fitness, 12.182399740155432)
         for position, value in enumerate(population.best.genes):
             self.assertAlmostEqual(value, solution[position])
 
@@ -278,4 +278,4 @@ class TestBiggerComplexGenetic(TestCase):
         population = Population(config, levy)
         population.run()
 
-        self.assertAlmostEqual(population.best.fitness, 26.994910606018838)
+        self.assertAlmostEqual(population.best.fitness, 26.70901393692438)
