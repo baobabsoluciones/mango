@@ -38,6 +38,9 @@ Features
 **History and Logging**
 - Fitness, diversity and time of each generation
 
+**Save and Resume**
+- Backups of long runs, which can be resumed with the same result
+
 **Replacement Strategies**
 - Different replacement methods including elitist, stochastic elitist, random, and offspring-only
 

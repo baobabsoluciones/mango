@@ -4,6 +4,7 @@ from .operators import (
     OX,
     PMX,
     SBX,
+    Backup,
     Blend,
     CustomCrossover,
     CustomMutation,

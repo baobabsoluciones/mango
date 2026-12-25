@@ -102,6 +102,43 @@ To follow a run while it is working, show the messages of the logger ``mango_gen
 
     Generation 50: best fitness 12.4, diversity 98%, 5100 evaluations, 1.3 s
 
+Save and resume
+===============
+
+In long runs, the state can be saved to a file from time to time, so that the work is not lost if the process stops. Set the parameter ``backup`` of the configuration to the path of the file, or to a ``Backup`` object to choose also how often it is written:
+
+.. code-block:: python
+
+    from pathlib import Path
+
+    from mango_genetic.config import Backup
+
+    path = Path("backup.npz")
+    config = GeneticConfig(
+        objective="min",
+        encoding=Real(length=100, lower=-32.768, upper=32.768),
+        crossover="blend",
+        seed=42,
+        backup=Backup(path=path, interval=20),
+    )
+
+    if path.exists():
+        population = Population.load(path, config, ackley)
+    else:
+        population = Population(config, ackley)
+    population.run()
+
+With this code, running the script again continues from the last backup. The check is important: a new population with the same path replaces the file.
+
+The state can also be saved at any other moment between runs with :meth:`save<mango_genetic.population.Population.save>`.
+
+There are some things to take into account when resuming a run:
+
+- With the same configuration and a ``seed``, the result is the same as without the interruption. Without a ``seed`` it is a valid result, but a different one.
+- The objective, the encoding and ``population_size`` have to be the same. The other parameters can change, for example to use a higher ``max_generations`` or another crossover.
+- The configuration and the evaluator are not in the file, so they have to be given again. If the evaluator or the functions of the user keep their own state, it is lost.
+- The time limit starts again in each run. The evaluations and the time of the history are accumulated.
+
 Several objectives
 ==================
 

@@ -15,6 +15,7 @@ from mango_genetic.config.operators import (
     OX,
     PMX,
     SBX,
+    Backup,
     Blend,
     CustomCrossover,
     CustomMutation,
@@ -157,6 +158,9 @@ class GeneticConfig(BaseModel):
     :param log_interval: Generations between two log messages. By default, only the
         start and the end are logged
     :type log_interval: int, optional
+    :param backup: Path of the file where the state is saved to be able to resume the
+        algorithm, or object with the path and its parameters
+    :type backup: Union[Backup, str, PathLike], optional
 
     Raises:
         ValidationError: If any value, or the combination of some of them, is not valid.
@@ -197,6 +201,14 @@ class GeneticConfig(BaseModel):
     seed: Optional[int] = Field(None, ge=0, lt=2**32)
     workers: int = Field(1, ge=1)
     log_interval: Optional[int] = Field(None, ge=1)
+    backup: Annotated[
+        Optional[Backup],
+        BeforeValidator(
+            lambda value: (
+                Backup(path=value) if isinstance(value, (str, PathLike)) else value
+            )
+        ),
+    ] = None
 
     @classmethod
     def from_toml(cls, path: Union[str, PathLike], **changes) -> "GeneticConfig":
