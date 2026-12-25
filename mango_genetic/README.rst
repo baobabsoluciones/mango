@@ -29,6 +29,9 @@ Features
 **Custom Operators**
 - Crossover, mutation, repair and local search functions defined by the user
 
+**Constraints**
+- Constraints separated from the fitness, without penalties to adjust
+
 **Replacement Strategies**
 - Different replacement methods including elitist, stochastic elitist, random, and offspring-only
 

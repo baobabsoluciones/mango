@@ -85,6 +85,47 @@ This would be done as follows:
     population = Population(config, problem)
     population.run()
 
+Constraints
+===========
+
+If some solutions are not valid, implement the method :meth:`calculate_violation<mango_genetic.problem.Problem.calculate_violation>`. It returns how much the solution violates the constraints, and 0 if it is feasible. The fitness does not need any penalty:
+
+.. code-block:: python
+
+    class Knapsack(Problem):
+        def __init__(self, values, weights, capacity):
+            super().__init__()
+            self.values = values
+            self.weights = weights
+            self.capacity = capacity
+
+        def calculate_fitness(self, genes):
+            return genes @ self.values
+
+        def calculate_violation(self, genes):
+            return max(0, genes @ self.weights - self.capacity)
+
+    population = Population(config, Knapsack(values, weights, capacity))
+    population.run()
+
+    if population.best.is_feasible:
+        print(population.best.fitness)
+    else:
+        print("No feasible solution was found", population.best.violation)
+
+The solutions are compared with the rules proposed by Deb in 2000:
+
+- A feasible solution is better than an infeasible one.
+- Between two feasible solutions, the one with better fitness is better.
+- Between two infeasible solutions, the one with the lowest violation is better.
+
+There are some things to take into account when using constraints:
+
+- With several constraints, return the sum of their violations. If they have different units, divide each of them by a reference value, such as its limit, so that one does not hide the others.
+- With equality constraints between real numbers, subtract a small tolerance from the violation. If not, no solution would be feasible.
+- If there is a simple way to make a solution valid, a ``repair`` function is an alternative, as all the solutions are then feasible.
+- To calculate the violation of all the solutions at once, implement :meth:`calculate_violation_batch<mango_genetic.problem.Problem.calculate_violation_batch>`.
+
 Custom operators
 ================
 

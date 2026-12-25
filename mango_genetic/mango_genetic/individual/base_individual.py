@@ -26,6 +26,7 @@ class Individual:
 
     def __init__(self, genes=None, idx: int = 0, parents: tuple = None, config=None):
         self.fitness = None
+        self.violation = 0.0
         self.idx = idx
         self.config = config
         self.parents_idx = None
@@ -196,6 +197,36 @@ class Individual:
         :type value: float
         """
         self._fitness = value
+
+    @property
+    def violation(self) -> float:
+        """
+        Get how much the individual violates the constraints of the problem.
+
+        :return: Total violation, 0 if the individual is feasible
+        :rtype: float
+        """
+        return self._violation
+
+    @violation.setter
+    def violation(self, value: float):
+        """
+        Set how much the individual violates the constraints of the problem.
+
+        :param value: Total violation, 0 if the individual is feasible
+        :type value: float
+        """
+        self._violation = value
+
+    @property
+    def is_feasible(self) -> bool:
+        """
+        Check if the individual satisfies the constraints of the problem.
+
+        :return: True if the violation is 0
+        :rtype: bool
+        """
+        return self.violation == 0
 
     @classmethod
     def create_random_individual(

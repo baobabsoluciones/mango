@@ -568,15 +568,13 @@ class Population:
         Update the best individual in the population.
 
         Identifies and stores the best individual based on the optimization
-        objective (maximization or minimization) and their fitness value. Both the
+        objective (maximization or minimization) and their fitness value. If the
+        problem has constraints the feasible individuals are always better. Both the
         current population and the offspring are considered, so it has to be called
         before the replacement phase to not miss offspring that do not survive.
         """
         candidates = np.concatenate((self.population, self.offspring))
-        if self._optimization_objective == "max":
-            current_best = max(candidates, key=lambda x: x.fitness)
-        else:
-            current_best = min(candidates, key=lambda x: x.fitness)
+        current_best = min(candidates, key=self._get_comparison_key)
 
         if self.best is None or self._is_better(current_best, self.best):
             self.best = current_best
@@ -596,7 +594,9 @@ class Population:
         :return: True if the algorithm has to stop, False otherwise
         :rtype: bool
         """
-        fitness_diversity = Counter([ind.fitness for ind in self.population])
+        fitness_diversity = Counter(
+            [(ind.violation, ind.fitness) for ind in self.population]
+        )
         most_common = fitness_diversity.most_common(1)[0][1]
         if not self._avoid_duplicates and most_common >= self.population_size - 1:
             self.stop_reason = "diversity"
@@ -676,7 +676,7 @@ class Population:
         individuals have the same fitness they all get the same probability.
         """
         self.population = self.population[
-            np.argsort([self.extract_fitness(obj) for obj in self.population])
+            np.argsort(self._get_comparable_fitness(self.population))
         ]
         self.selection_probs = self._fitness_proportional_probs(self.population)
 
@@ -688,9 +688,7 @@ class Population:
         with the winner being selected based on fitness. Selection probability
         is proportional to the number of tournament wins.
         """
-        fitness_values = np.array(
-            [self.extract_fitness(obj) for obj in self.population]
-        )
+        fitness_values = self._get_comparable_fitness(self.population)
         find_winner = np.argmax if self._optimization_objective == "max" else np.argmin
 
         tournaments = self._draw_tournaments(self._offspring_size * 2)
@@ -1265,7 +1263,8 @@ class Population:
         """
         Update fitness values for individuals in the given population.
 
-        Evaluates fitness for all individuals that don't already have a fitness value,
+        Evaluates fitness, and the violation of the constraints if there are any, for
+        all individuals that don't already have a fitness value,
         using the configured evaluator function or class. During a run with more than
         one worker they are evaluated in parallel.
 
@@ -1274,8 +1273,10 @@ class Population:
         """
         pending = [ind for ind in population if ind.fitness is None]
         evaluate = self._fitness_evaluator or FitnessEvaluator(self.evaluator)
-        for ind, fitness in zip(pending, evaluate([ind.genes for ind in pending])):
+        results = evaluate([ind.genes for ind in pending])
+        for ind, (fitness, violation) in zip(pending, results):
             ind.fitness = fitness
+            ind.violation = violation
 
     # -------------------
     # Local search
@@ -1317,6 +1318,7 @@ class Population:
             if self._is_better(candidate, ind):
                 ind.genes = candidate.genes
                 ind.fitness = candidate.fitness
+                ind.violation = candidate.violation
 
     # -------------------
     # Replacement
@@ -1387,7 +1389,7 @@ class Population:
         """
         self.population = np.concatenate((self.population, self.offspring))
         self.population = self.population[
-            np.argsort([self.extract_fitness(obj) for obj in self.population])
+            np.argsort(self._get_comparable_fitness(self.population))
         ]
         self._replacement_probs = self._fitness_proportional_probs(self.population)
 
@@ -1414,16 +1416,60 @@ class Population:
         :return: True if the first one is better
         :rtype: bool
         """
+        return self._get_comparison_key(individual) < self._get_comparison_key(other)
+
+    def _get_comparison_key(self, individual: Individual) -> tuple:
+        """
+        Get a key to compare individuals, which is lower for the better ones.
+
+        The first criterion is the violation of the constraints and the second one is
+        the fitness, so a feasible individual is always better than an infeasible one.
+
+        :param individual: Evaluated individual
+        :type individual: Individual
+        :return: Violation and fitness, with the sign changed when maximizing
+        :rtype: tuple
+        """
+        sign = -1 if self._optimization_objective == "max" else 1
+        return individual.violation, sign * individual.fitness
+
+    def _get_comparable_fitness(self, population: np.ndarray) -> np.ndarray:
+        """
+        Get values that can be used to compare individuals as if they were the fitness.
+
+        They are the fitness of the feasible individuals. The infeasible ones get the
+        worst fitness of the feasible ones, made worse by their violation, as proposed
+        by Deb (2000). This way no penalty parameter is needed.
+
+        :param population: Array of evaluated individuals
+        :type population: numpy.ndarray
+        :return: Value of each individual, in the same order as the population
+        :rtype: numpy.ndarray
+        """
+        fitness_values = np.array(
+            [self.extract_fitness(obj) for obj in population], dtype=float
+        )
+        violation = np.array([obj.violation for obj in population])
+        infeasible = violation > 0
+        if not infeasible.any():
+            return fitness_values
+
+        feasible_values = fitness_values[~infeasible]
         if self._optimization_objective == "max":
-            return individual.fitness > other.fitness
-        return individual.fitness < other.fitness
+            worst = feasible_values.min() if len(feasible_values) > 0 else 0
+            fitness_values[infeasible] = worst - violation[infeasible]
+        else:
+            worst = feasible_values.max() if len(feasible_values) > 0 else 0
+            fitness_values[infeasible] = worst + violation[infeasible]
+        return fitness_values
 
     def _best_first(self, population: np.ndarray) -> np.ndarray:
         """
         Get the positions that sort a population from best to worst individual.
 
         Takes into account the optimization objective, so the first position is the
-        lowest fitness when minimizing and the highest fitness when maximizing.
+        lowest fitness when minimizing and the highest fitness when maximizing. The
+        infeasible individuals go last, sorted by their violation.
 
         :param population: Array of evaluated individuals
         :type population: numpy.ndarray
@@ -1435,6 +1481,10 @@ class Population:
         )
         if self._optimization_objective == "max":
             fitness_values = -fitness_values
+
+        violation = np.array([obj.violation for obj in population])
+        if violation.any():
+            return np.lexsort((fitness_values, violation))
         return np.argsort(fitness_values)
 
     def _fitness_proportional_probs(self, population: np.ndarray) -> np.ndarray:
@@ -1451,9 +1501,7 @@ class Population:
         :return: Probability of each individual, in the same order as the population
         :rtype: numpy.ndarray
         """
-        fitness_values = np.array(
-            [self.extract_fitness(obj) for obj in population], dtype=float
-        )
+        fitness_values = self._get_comparable_fitness(population)
         if self._optimization_objective == "max":
             distances = fitness_values - fitness_values.min()
         else:
