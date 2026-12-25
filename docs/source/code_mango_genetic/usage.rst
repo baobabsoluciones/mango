@@ -85,6 +85,35 @@ This would be done as follows:
     population = Population(config, problem)
     population.run()
 
+History and logging
+===================
+
+After running, :attr:`history` has a dictionary for each generation, with the fitness, the diversity, the evaluations and the time. It can be converted to a table to see how the algorithm converged:
+
+.. code-block:: python
+
+    import pandas as pd
+
+    history = pd.DataFrame(population.history)
+    history.plot(x="generation", y=["best_fitness", "mean_fitness"])
+
+It is useful to adjust the parameters. If the diversity falls very soon, the population has converged too early: try a higher mutation rate, a bigger population or ``avoid_duplicates``. If the best fitness has not improved for a long time, use ``max_stagnation`` to stop before.
+
+The meaning of each value is in the documentation of :class:`Population<mango_genetic.population.Population>`.
+
+To follow a run while it is working, show the messages of the logger ``mango_genetic`` and set the parameter ``log_interval`` to the number of generations between messages:
+
+.. code-block:: python
+
+    from mango.logging import get_configured_logger
+
+    get_configured_logger("mango_genetic")
+    population.run()
+
+.. code-block:: text
+
+    Generation 50: best fitness 12.4, diversity 98%, 5100 evaluations, 1.3 s
+
 Several objectives
 ==================
 

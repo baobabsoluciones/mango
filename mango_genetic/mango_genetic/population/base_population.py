@@ -1,3 +1,4 @@
+import logging
 from collections import Counter
 from math import sqrt
 from time import monotonic
@@ -15,6 +16,8 @@ from mango_genetic.shared.evaluation import FitnessEvaluator
 from mango_genetic.shared.exceptions import GeneticDiversity, ConfigurationError
 from mango_genetic.shared.pareto import get_crowding_distance, get_fronts
 from mango_genetic.shared.random_source import RandomSource
+
+log = logging.getLogger(__name__)
 
 
 class Population:
@@ -59,6 +62,22 @@ class Population:
     If optimization_objective has several values, the population evolves with NSGA-II.
     Then there is not a single best individual, so ``best`` is None and the solutions
     are in ``pareto_front``.
+
+    ``history`` has a dictionary with the state of the population after each generation:
+
+    - generation: number of the generation, 0 for the first population
+    - evaluations: solutions evaluated since the beginning
+    - elapsed_time: seconds of all the runs since the beginning
+    - best_fitness: fitness of the best solution found
+    - mean_fitness and worst_fitness: fitness of the individuals of the population
+    - lowest_violation: lowest violation of the constraints in the population
+    - feasible: proportion of individuals that are feasible
+    - diversity: proportion of individuals with different genes
+
+    The fitness values only take into account the feasible individuals, and they are None
+    if there are not any. With several objectives they are tuples with one value for each
+    objective, the best one is the best in the population, and there is also front_size,
+    with the number of different solutions in the Pareto front.
     """
 
     def __init__(
@@ -80,6 +99,10 @@ class Population:
         self._optimization_objective = self.config("optimization_objective")
         self._is_multiobjective = isinstance(self._optimization_objective, tuple)
         self._is_started = False
+        self.history = []
+        self._count_evaluations = 0
+        self._elapsed_time = 0.0
+        self._start_time = None
         self.population = np.array([], dtype=Individual)
         self.selection_probs = []
         self._cumulative_probs = None
@@ -98,6 +121,7 @@ class Population:
         self._stagnant_generations = 0
         self.stop_reason = None
         self._workers = self.config("workers", 1)
+        self._log_interval = self.config("log_interval", 0)
         self._fitness_evaluator = None
 
         # selection params
@@ -321,16 +345,25 @@ class Population:
             self.evaluator, self._workers, self._local_search
         ) as fitness_evaluator:
             self._fitness_evaluator = fitness_evaluator
+            self._start_time = monotonic()
+            log.info(
+                "Start in generation %d of %d, with %d individuals",
+                self.generation,
+                self.max_generations,
+                self.population_size,
+            )
             try:
                 self._evolve()
             finally:
                 self._fitness_evaluator = None
+                self._elapsed_time += monotonic() - self._start_time
+            state = self._describe(self.history[-1]) if self.history else ""
+            log.info("Stopped by %s. %s", self.stop_reason, state)
 
     def _evolve(self):
         """
         Create the first population, if needed, and evolve it until it has to stop.
         """
-        start = monotonic()
         self.stop_reason = None
         self._stagnant_generations = 0
 
@@ -344,9 +377,11 @@ class Population:
             if not self._is_multiobjective:
                 self._coefficient_variation = self._calculate_coefficient_variation()
             self._is_started = True
+            self._record_generation(0)
 
         while self.generation <= self.max_generations:
-            if self._time_limit and monotonic() - start >= self._time_limit:
+            running_time = monotonic() - self._start_time
+            if self._time_limit and running_time >= self._time_limit:
                 self.stop_reason = "time_limit"
                 return
 
@@ -370,12 +405,90 @@ class Population:
             else:
                 self._stagnant_generations = 0
             self.replace()
+            self._record_generation(self.generation)
             self.generation += 1
 
             if self.stop():
                 return
 
         self.stop_reason = "max_generations"
+
+    def _record_generation(self, generation: int):
+        """
+        Add the state of the population to the history, and log it if it is configured.
+
+        :param generation: Number of the generation, 0 for the first population
+        :type generation: int
+        """
+        feasible = [ind.fitness for ind in self.population if ind.is_feasible]
+        best, mean, worst = self._summarize_fitness(feasible)
+        if not self._is_multiobjective:
+            best = float(self.best.fitness) if self.best.is_feasible else None
+
+        size = len(self.population)
+        record = {
+            "generation": generation,
+            "evaluations": self._count_evaluations,
+            "elapsed_time": self._elapsed_time + monotonic() - self._start_time,
+            "best_fitness": best,
+            "mean_fitness": mean,
+            "worst_fitness": worst,
+            "lowest_violation": min(ind.violation for ind in self.population),
+            "feasible": len(feasible) / size,
+            "diversity": len({hash(ind) for ind in self.population}) / size,
+        }
+        if self._is_multiobjective:
+            record["front_size"] = len(self.pareto_front)
+        self.history.append(record)
+
+        if self._log_interval and generation % self._log_interval == 0:
+            log.info(self._describe(record))
+
+    def _summarize_fitness(self, fitness_values: list) -> tuple:
+        """
+        Get the best, the mean and the worst of several fitness values.
+
+        :param fitness_values: Fitness of each individual
+        :type fitness_values: list
+        :return: The three values, which are tuples if there are several objectives, or
+            None if there are no individuals
+        :rtype: tuple
+        """
+        if not fitness_values:
+            return None, None, None
+
+        values = np.array(fitness_values, dtype=float).reshape(len(fitness_values), -1)
+        maximized = np.atleast_1d(self._optimization_objective) == "max"
+        lowest, highest = values.min(axis=0), values.max(axis=0)
+        summary = (
+            np.where(maximized, highest, lowest),
+            values.mean(axis=0),
+            np.where(maximized, lowest, highest),
+        )
+        if self._is_multiobjective:
+            return tuple(tuple(value.tolist()) for value in summary)
+        return tuple(value.item() for value in summary)
+
+    @staticmethod
+    def _describe(record: dict) -> str:
+        """
+        Describe an element of the history in one line.
+
+        :param record: Element of the history
+        :type record: dict
+        :return: Text to log
+        :rtype: str
+        """
+        if record["best_fitness"] is None:
+            best = f"no feasible solution, violation {record['lowest_violation']:g}"
+        else:
+            values = np.atleast_1d(record["best_fitness"])
+            best = "best fitness " + ", ".join(f"{value:g}" for value in values)
+        return (
+            f"Generation {record['generation']}: {best}, "
+            f"diversity {record['diversity']:.0%}, "
+            f"{record['evaluations']} evaluations, {record['elapsed_time']:.1f} s"
+        )
 
     def continue_running(self, generations: int):
         """
@@ -1407,6 +1520,7 @@ class Population:
             objectives
         """
         pending = [ind for ind in population if ind.fitness is None]
+        self._count_evaluations += len(pending)
         evaluate = self._fitness_evaluator or FitnessEvaluator(self.evaluator)
         results = evaluate([ind.genes for ind in pending])
         for ind, (fitness, violation) in zip(pending, results):

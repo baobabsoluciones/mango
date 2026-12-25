@@ -137,6 +137,7 @@ class GeneticBaseConfig(BaseConfig):
             ConfigParameter("max_stagnation", int, 0, required=False, min_value=0),
             ConfigParameter("workers", int, 1, required=False, min_value=1),
             ConfigParameter("avoid_duplicates", bool, False, required=False),
+            ConfigParameter("log_interval", int, 0, required=False, min_value=0),
         ],
         "individual": [
             ConfigParameter("encoding", str, validate=INDIVIDUAL_ENCODINGS),
