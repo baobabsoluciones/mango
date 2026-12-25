@@ -45,6 +45,39 @@ class Problem(ABC):
         """
         raise NotImplementedError
 
+    def calculate_fitness_batch(self, x: np.array) -> np.array:
+        """
+        Calculate the fitness value of several solutions at once.
+
+        Implementing this method in a subclass is optional. When it is implemented the
+        genetic algorithm uses it instead of calculate_fitness, which is much faster
+        if the calculation can be done with array operations.
+
+        :param x: Matrix with one solution in each row
+        :type x: numpy.ndarray
+        :return: Fitness value of each solution
+        :rtype: numpy.ndarray
+
+        Example:
+            >>> class Sphere(Problem):
+            ...     def calculate_fitness(self, x):
+            ...         return (x**2).sum()
+            ...
+            ...     def calculate_fitness_batch(self, x):
+            ...         return (x**2).sum(axis=1)
+        """
+        return np.array([self.calculate_fitness(solution) for solution in x])
+
+    def has_batch_fitness(self) -> bool:
+        """
+        Check if the subclass implements calculate_fitness_batch.
+
+        :return: True if the method is implemented, False otherwise
+        :rtype: bool
+        """
+        method = type(self).calculate_fitness_batch
+        return method is not Problem.calculate_fitness_batch
+
     def __call__(self, x):
         """
         Make the problem instance callable like a function.
