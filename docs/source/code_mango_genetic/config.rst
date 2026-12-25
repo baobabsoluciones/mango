@@ -51,8 +51,8 @@ The section for the individual has the following parameters:
 
 - **encoding**: The encoding that will be used in the GA. It can be `binary`, `integer`, `real` or `permutation`.
 - **gene_length**: The length of the genome that will be used in the GA. It has to be an integer value and it defaults to 0.
-- **gene_min_value**: The minimum value that a gene can have. It has to be a float value.
-- **gene_max_value**: The maximum value that a gene can have. It has to be a float value.
+- **gene_min_value**: The minimum value that a gene can have. It has to be a float value, or a list with one value for each gene.
+- **gene_max_value**: The maximum value that a gene can have. It has to be a float value, or a list with one value for each gene.
 
 The parameters **gene_min_value** and **gene_max_value** are not needed with the `permutation` encoding, as its genes are always the values from 0 to **gene_length** - 1.
 
@@ -65,6 +65,18 @@ An example of the `.yml` file can be seen following:
     gene_length = 10
     gene_min_value = 0.0
     gene_max_value = 1.0
+
+The values of a list are separated by spaces, and can be split in several lines. For example, for three genes with different limits and the same minimum:
+
+.. code-block:: yaml
+
+    [individual]
+    encoding = integer
+    gene_length = 3
+    gene_min_value = 0
+    gene_max_value = 5 20 100
+
+To fix the value of a gene, use the same minimum and maximum.
 
 
 Selection section
