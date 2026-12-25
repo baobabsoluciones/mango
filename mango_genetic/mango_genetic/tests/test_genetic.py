@@ -17,7 +17,6 @@ from mango_genetic.config import GeneticBaseConfig
 from mango_genetic.individual import Individual
 from mango_genetic.population import Population
 from mango_genetic.problem import Problem
-from mango_genetic.shared.exceptions import GeneticDiversity
 from mango_genetic.tests.const import normalize_path
 
 
@@ -186,7 +185,8 @@ class TestBaseGeneticAlgorithms(TestCase):
         config = GeneticBaseConfig(normalize_path("./data/test_rastrigin.cfg"))
 
         population = Population(config, rastrigin)
-        self.assertRaises(GeneticDiversity, population.run)
+        population.run()
+        self.assertEqual(population.stop_reason, "diversity")
 
         solution = np.array(
             [

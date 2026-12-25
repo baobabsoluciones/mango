@@ -127,4 +127,4 @@ Parent selection
 
 Once each possible parent has a selection probability assigned to it a process is called to randomly select the number of parents needed (by default its 2). This process makes sure that the parents have different genes or genotype so that the crossover can have a chance to generate children with new genes.
 
-If after a certain number of tries the process is not able to find a set of parents with different genes, the genetic algorithm stops and an exception is raised. This exception is of type :class:`GeneticDiversity<mango_genetic.shared.exceptions.GeneticDiversity>`.
+If after a certain number of tries the process is not able to find a set of parents with different genes, the genetic algorithm stops with ``diversity`` as its :attr:`stop_reason`.

@@ -54,6 +54,12 @@ And we run the GA:
 
     population.run()
 
+If good solutions are already known, for example from a constructive heuristic, they can be included in the first population. The rest of the individuals are generated randomly:
+
+.. code-block:: python
+
+    population = Population(config, ackley, initial_solutions=[known_solution])
+
 Once the model has finished we can get the best individual, its fitness and solution:
 
 .. code-block:: python

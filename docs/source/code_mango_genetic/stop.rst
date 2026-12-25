@@ -3,18 +3,20 @@ Stop conditions
 
 The following conditions will cause the algorithm to stop:
 
-- Reach the maximum number of generations set up by the configuration (:attr:`max_generations`).
-- Having all the individuals with the same fitness value.
-- Having all but one individual with the same fitness value.
-- Detecting a genetic diversity problem (during parent selection).
+- ``max_generations``: the maximum number of generations set up by the configuration (:attr:`max_generations`) is reached.
+- ``time_limit``: the run takes longer than :attr:`time_limit` seconds. It is checked between generations, so the total time can exceed the limit by the duration of one generation. It is only active if it is set.
+- ``stagnation``: the best solution does not improve during :attr:`max_stagnation` generations in a row. It is only active if it is set.
+- ``diversity``: all the individuals, or all but one, have the same fitness value, or it is not possible to select parents with different genes.
+
+When the algorithm stops, the name of the condition is available in :attr:`stop_reason` and the best individual in :attr:`best`:
+
+.. code-block:: python
+
+    population.run()
+    print(population.stop_reason, population.best.fitness)
 
 .. note::
-    The last two conditions have to be improved upon as two individuals with the same fitness value or phenotype does not mean they have the same genes or genotype so the genetic diversity does not have to be in danger.
+    The diversity condition has to be improved upon as two individuals with the same fitness value or phenotype does not mean they have the same genes or genotype so the genetic diversity does not have to be in danger.
 
-In the future some other stopping conditions will be added:
-
-- Stagnation: If the best fitness does not improve over a given number of generations the algorithm should stop.
-- Time limit: If the algorithm has run for too long it should stop.
-- Convergence to a fitness value: If a good enough fitness value is known and indicated convergence can stop one that said value is reached.
-
-All these stopping criteria will be configurable and will be activated or deactivated at will.
+.. note::
+    In previous versions the diversity condition raised a :class:`GeneticDiversity<mango_genetic.shared.exceptions.GeneticDiversity>` exception. Now :meth:`run<mango_genetic.population.Population.run>` finishes normally.
