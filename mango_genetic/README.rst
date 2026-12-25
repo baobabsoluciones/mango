@@ -21,7 +21,7 @@ Features
 - Multiple selection strategies including roulette wheel, tournament, rank-based, and elitism
 
 **Crossover Operators**
-- Various crossover methods like blend, one-split, two-split, linear, flat, gaussian, mask, and OX and PMX for permutations
+- Various crossover methods like blend, one-split, two-split, linear, flat, gaussian, SBX, mask, and OX and PMX for permutations
 
 **Mutation Control**
 - Configurable mutation rates with static, adaptive, gene-based, and population-based approaches

@@ -11,6 +11,7 @@ from mango_genetic.const import (
     REPLACEMENT_METHODS,
     MUTATION_CONTROL_METHODS,
     PERMUTATION_MUTATION_METHODS,
+    REAL_MUTATION_METHODS,
 )
 
 
@@ -157,6 +158,7 @@ class GeneticBaseConfig(BaseConfig):
         "crossover": [
             ConfigParameter("offspring_size", int, 100, required=False, min_value=1),
             ConfigParameter("blend_expansion", float, 0.1),
+            ConfigParameter("sbx_eta", float, 15.0, required=False, min_value=0),
         ],
         "mutation": [
             ConfigParameter("generation_adaptative", int, default=10),
@@ -167,6 +169,14 @@ class GeneticBaseConfig(BaseConfig):
                 validate=PERMUTATION_MUTATION_METHODS,
                 required=False,
             ),
+            ConfigParameter(
+                "real_mutation",
+                str,
+                default="uniform",
+                validate=REAL_MUTATION_METHODS,
+                required=False,
+            ),
+            ConfigParameter("polynomial_eta", float, 20.0, required=False, min_value=0),
         ],
         "local_search": [
             ConfigParameter("local_search_size", int, 1, required=False, min_value=1),

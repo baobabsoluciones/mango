@@ -10,11 +10,14 @@ CROSSOVER_METHODS = [
     "linear",
     "flat",
     "gaussian",
+    "sbx",
     "ox",
     "pmx",
 ]
 
 PERMUTATION_CROSSOVER_METHODS = ["ox", "pmx"]
+
+REAL_MUTATION_METHODS = ["uniform", "polynomial"]
 
 PERMUTATION_MUTATION_METHODS = ["swap", "insertion", "inversion"]
 

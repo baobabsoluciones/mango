@@ -404,15 +404,56 @@ class Individual:
 
     def _mutate_real(self, generator):
         """
-        Mutate a real-encoded gene with a random value.
+        Mutate a real-encoded gene.
 
-        Replaces a randomly selected gene with a new random real value
-        between the minimum and maximum bounds.
+        A gene is selected at random. Then, depending on the parameter real_mutation:
+
+        - 'uniform': The gene gets any value between its bounds
+        - 'polynomial': The gene gets a value close to the current one
         """
         gene_position = generator.randint(0, self.gene_length - 1)
-        self.genes[gene_position] = generator.uniform(
-            *self._get_gene_bounds(gene_position)
-        )
+        bounds = self._get_gene_bounds(gene_position)
+        if self.config("real_mutation", "uniform") == "polynomial":
+            self.genes[gene_position] = self._get_polynomial_value(
+                self.genes[gene_position], *bounds, generator
+            )
+        else:
+            self.genes[gene_position] = generator.uniform(*bounds)
+
+    def _get_polynomial_value(
+        self, value: float, min_bound: float, max_bound: float, generator
+    ) -> float:
+        """
+        Draw a value close to another one, with the polynomial mutation of Deb.
+
+        The higher polynomial_eta is, the closer the new value is. The distribution
+        takes the bounds into account, so the result is always between them.
+
+        :param value: Current value of the gene
+        :type value: float
+        :param min_bound: Minimum value of the gene
+        :type min_bound: float
+        :param max_bound: Maximum value of the gene
+        :type max_bound: float
+        :param generator: Random generator
+        :return: New value of the gene
+        :rtype: float
+        """
+        value_range = max_bound - min_bound
+        if value_range == 0:
+            return value
+
+        power = self.config("polynomial_eta", 20.0) + 1
+        draw = generator.random()
+        if draw < 0.5:
+            to_bound = 1 - (value - min_bound) / value_range
+            change = (2 * draw + (1 - 2 * draw) * to_bound**power) ** (1 / power) - 1
+        else:
+            to_bound = 1 - (max_bound - value) / value_range
+            change = 1 - (2 * (1 - draw) + (2 * draw - 1) * to_bound**power) ** (
+                1 / power
+            )
+        return min(max(value + change * value_range, min_bound), max_bound)
 
     def dominates(self, other: "Individual") -> bool:
         """

@@ -115,6 +115,7 @@ The fitness function has to return one value for each objective, in the same ord
 There are some things to take into account when using several objectives:
 
 - The front has at most ``population_size`` solutions, so use a bigger population to have more alternatives.
+- With the ``real`` encoding, the original algorithm uses the ``sbx`` crossover and the ``polynomial`` mutation (parameter ``real_mutation``).
 - It works better with two or three objectives. With more, almost no solution dominates another and the search loses direction.
 - The attribute ``best`` is ``None``, and :attr:`max_stagnation`, the ``adaptative`` mutation control and the ``roulette`` selection can not be used.
 - With encodings that are not ``real``, it is recommended to set ``avoid_duplicates`` to ``true``.
