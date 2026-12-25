@@ -82,7 +82,7 @@ Only **objective**, **encoding** and **crossover** are required.
 - **crossover**: How the children are created. See below.
 - **mutation**: How the children are changed. By default it is ``uniform``, ``flip`` or ``inversion``, depending on the encoding.
 - **selection**: How the parents are selected. It defaults to ``tournament``.
-- **replacement**: Which individuals survive. It can be ``elitist``, ``elitist-stochastic``, ``random`` or ``only-offspring`` and it defaults to ``elitist``. See :doc:`replacement`.
+- **replacement**: Which individuals survive. It can be ``elitist``, ``diversity`` (or a ``Diversity`` object with the parameters **distance**, **elite** and **neighbours**), ``elitist-stochastic``, ``random`` or ``only-offspring`` and it defaults to ``elitist``. See :doc:`replacement`.
 - **population_size**: The number of individuals. It defaults to 100.
 - **offspring_size**: The number of children of each generation. It defaults to **population_size**.
 - **avoid_duplicates**: If it is true, the children with the same genes as another individual are discarded before the replacement. It defaults to true, except with the replacement ``only-offspring``, which does not allow it. See :doc:`replacement`.

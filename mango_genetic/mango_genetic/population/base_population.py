@@ -13,6 +13,7 @@ from mango_genetic.individual import Individual
 from mango_genetic.problem import Problem
 from mango_genetic.shared.backup import read_backup, write_backup
 from mango_genetic.shared.cache import KEY_SIZE, FitnessCache
+from mango_genetic.shared.diversity import get_survivors
 from mango_genetic.shared.evaluation import FitnessEvaluator
 from mango_genetic.shared.exceptions import GeneticDiversity
 from mango_genetic.shared.operator_chooser import OperatorChooser
@@ -150,7 +151,7 @@ class Population:
             if operator.type == "auto"
         }
         self._local_search = config.local_search
-        self._replacement_type = config.replacement
+        self._replacement_type = getattr(config.replacement, "type", config.replacement)
         self._avoid_duplicates = config.avoid_duplicates
 
         self._initial_solutions = self._check_initial_solutions(
@@ -1145,6 +1146,7 @@ class Population:
         - Random: Random selection from population and offspring
         - Only-offspring: Replace entire population with offspring
         - Elitist: Keep best individuals from combined population
+        - Diversity: Keep the individuals that are good or different from the others
         - Elitist-stochastic: Probabilistic selection based on fitness
         """
         if self._avoid_duplicates:
@@ -1156,6 +1158,8 @@ class Population:
             self._offspring_replacement()
         elif self._replacement_type == "elitist":
             self._elitist_replacement()
+        elif self._replacement_type == "diversity":
+            self._diversity_replacement()
         elif self._replacement_type == "elitist-stochastic":
             self._elitist_stochastic_replacement()
         else:
@@ -2333,6 +2337,24 @@ class Population:
         self.population = np.concatenate((self.population, self.offspring))
         best_first = self._best_first(self.population)
         self.population = self.population[best_first[: self.population_size]]
+        self.offspring = np.array([], dtype=Individual)
+
+    def _diversity_replacement(self):
+        """
+        Implement the replacement that takes into account the diversity.
+
+        Combines the current population with the offspring and removes the individuals
+        with a bad fitness or that are similar to others, following Vidal et al. (2012).
+        """
+        self.population = np.concatenate((self.population, self.offspring))
+        self.population = self.population[self._best_first(self.population)]
+        survivors = get_survivors(
+            np.array([ind.genes for ind in self.population]),
+            self.population_size,
+            self.config.encoding,
+            self.config.replacement,
+        )
+        self.population = self.population[survivors]
         self.offspring = np.array([], dtype=Individual)
 
     def _elitist_stochastic_replacement(self):

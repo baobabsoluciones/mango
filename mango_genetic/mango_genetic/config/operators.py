@@ -438,6 +438,32 @@ class CustomMutation(Mutation):
 
 
 # -------------------
+# Replacement
+# -------------------
+class Diversity(BaseModel):
+    """
+    The individuals that survive are good or different from the others.
+
+    :param distance: How the difference between two individuals is measured. With
+        ``genes`` it compares the genes in the same position. With ``edges``, only for
+        permutations, which genes are next to each other, as in a route
+    :type distance: str
+    :param elite: Number of the best individuals that always survive
+    :type elite: int
+    :param neighbours: Number of the most similar individuals used to calculate how
+        different an individual is
+    :type neighbours: int
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    type: Literal["diversity"] = "diversity"
+    distance: Literal["genes", "edges"] = "genes"
+    elite: int = Field(4, ge=1)
+    neighbours: int = Field(5, ge=1)
+
+
+# -------------------
 # Local search
 # -------------------
 class LocalSearch(BaseModel):

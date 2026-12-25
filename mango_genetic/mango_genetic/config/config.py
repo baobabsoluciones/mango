@@ -29,6 +29,7 @@ from mango_genetic.config.operators import (
     Blend,
     CustomCrossover,
     CustomMutation,
+    Diversity,
     EdgeRecombination,
     Elitism,
     Flat,
@@ -130,6 +131,15 @@ AnyMutation = Annotated[
     Field(discriminator="type"),
     _accept_shortcuts(CustomMutation),
 ]
+AnyReplacement = Union[
+    Literal["elitist", "elitist-stochastic", "random", "only-offspring"],
+    Annotated[
+        Diversity,
+        BeforeValidator(
+            lambda value: Diversity() if value in ("diversity", Diversity) else value
+        ),
+    ],
+]
 
 
 class GeneticConfig(BaseModel):
@@ -157,9 +167,9 @@ class GeneticConfig(BaseModel):
     :type mutation: Union[Mutation, str, Callable], optional
     :param selection: How the parents are selected
     :type selection: Union[Selection, str]
-    :param replacement: Which individuals survive: ``elitist``, ``elitist-stochastic``,
-        ``random`` or ``only-offspring``
-    :type replacement: str
+    :param replacement: Which individuals survive: ``elitist``, ``diversity``,
+        ``elitist-stochastic``, ``random`` or ``only-offspring``
+    :type replacement: Union[str, Diversity]
     :param population_size: Number of individuals of the population
     :type population_size: int
     :param offspring_size: Number of children of each generation, population_size by
@@ -240,9 +250,7 @@ class GeneticConfig(BaseModel):
     crossover: AnyCrossover
     mutation: Optional[AnyMutation] = None
     selection: AnySelection = Tournament()
-    replacement: Literal[
-        "elitist", "elitist-stochastic", "random", "only-offspring"
-    ] = "elitist"
+    replacement: AnyReplacement = "elitist"
     population_size: int = Field(100, ge=2)
     offspring_size: Optional[int] = Field(None, ge=1)
     avoid_duplicates: bool = True
@@ -351,6 +359,14 @@ class GeneticConfig(BaseModel):
                 f"population_size ({self.population_size})"
             )
 
+        if (
+            getattr(self.replacement, "distance", None) == "edges"
+            and self.encoding.type != "permutation"
+        ):
+            raise ValueError(
+                f"The distance edges can not be used with the encoding "
+                f"{self.encoding.type}. It works with: permutation"
+            )
         if self.replacement == "only-offspring":
             self._check_only_offspring()
         if self.uses_pareto:
