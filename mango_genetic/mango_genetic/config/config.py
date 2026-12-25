@@ -10,7 +10,14 @@ from pydantic import (
     model_validator,
 )
 
-from mango_genetic.config.encodings import Binary, Integer, Permutation, Real
+from mango_genetic.config.encodings import (
+    Binary,
+    Categorical,
+    Integer,
+    Mixed,
+    Permutation,
+    Real,
+)
 from mango_genetic.config.operators import (
     OX,
     PMX,
@@ -49,6 +56,8 @@ DEFAULT_MUTATIONS = {
     "integer": Uniform,
     "binary": Flip,
     "permutation": Inversion,
+    "categorical": Uniform,
+    "mixed": Uniform,
 }
 
 
@@ -79,7 +88,8 @@ def _accept_shortcuts(custom: Optional[type] = None) -> BeforeValidator:
 
 Direction = Literal["min", "max"]
 AnyEncoding = Annotated[
-    Union[Real, Integer, Binary, Permutation], Field(discriminator="type")
+    Union[Real, Integer, Binary, Permutation, Categorical, Mixed],
+    Field(discriminator="type"),
 ]
 AnySelection = Annotated[
     Union[RandomSelection, Elitism, Rank, Order, Roulette, Tournament],
@@ -134,7 +144,7 @@ class GeneticConfig(BaseModel):
         objectives, a sequence with the direction of each of them
     :type objective: Union[str, Sequence[str]]
     :param encoding: Type, number and bounds of the genes
-    :type encoding: Union[Real, Integer, Binary, Permutation]
+    :type encoding: Union[Real, Integer, Binary, Permutation, Categorical, Mixed]
     :param crossover: How the children are created from their parents
     :type crossover: Union[Operator, str, Callable]
     :param mutation: How the children are changed. The default one depends on the

@@ -19,6 +19,7 @@ Added
 - ``backup`` parameter, ``Population.save`` and ``Population.load`` to save the state of the algorithm and resume it later
 - ``sigma_xi`` and ``sigma_eta`` parameters of the ``gaussian`` crossover
 - ``Islands``, to evolve several populations in parallel that exchange their best individuals
+- ``categorical`` encoding, for options without any order, and ``mixed`` encoding, for genes of different types
 - ``permutation`` encoding, with the crossovers ``ox`` and ``pmx`` and the mutations ``swap``, ``insertion`` and ``inversion``
 - ``uobx`` and ``edge-recombination`` crossovers for permutations, and ``auto`` crossover and mutation, which use more often the operators that work better in each problem
 - ``avoid_duplicates`` parameter to discard the offspring with the same genes as another individual. It is true by default, except with the ``only-offspring`` replacement
@@ -67,7 +68,7 @@ Changed
 Removed
 -------
 - **Breaking**: ``GeneticBaseConfig``, the ``.cfg`` files and ``ConfigurationError``
-- The ``categorical`` encoding and the ``morphology`` crossover, which were never implemented
+- The ``morphology`` crossover, which was never implemented
 
 [1.0.3] - 2026-10-27
 --------------------

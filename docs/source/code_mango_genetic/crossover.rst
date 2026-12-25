@@ -115,7 +115,7 @@ This method is an implementation of Radcliffe's flat crossover :cite:p:`radcliff
     Flat crossover
 
 .. warning::
-    This crossover can only be used with real encoding. In the future there will be an implementation for integer encoding as well.
+    This crossover can only be used with real encoding, or for the real genes of the mixed encoding. In the future there will be an implementation for integer encoding as well.
 
 This crossover process is implemented in the method: :meth:`flat_crossover<mango_genetic.population.Population._flat_crossover>`
 
@@ -157,7 +157,7 @@ An example can be seen in the following figure:
     Blend crossover
 
 .. warning::
-    This crossover can only be used with real encoding.
+    This crossover can only be used with real encoding, or for the real genes of the mixed encoding.
 
 This crossover process is implemented in the method: :meth:`blend_crossover<mango_genetic.population.Population._blend_crossover>`
 
@@ -211,7 +211,7 @@ Where :math:`\beta` is a random value close to 1, so the children are usually cl
 It is usually combined with the ``polynomial`` mutation, as in NSGA-II.
 
 .. warning::
-    This crossover can only be used with real encoding.
+    This crossover can only be used with real encoding, or for the real genes of the mixed encoding.
 
 This crossover process is implemented in the method: :meth:`sbx_crossover<mango_genetic.population.Population._sbx_crossover>`.
 

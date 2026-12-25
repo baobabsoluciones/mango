@@ -3,8 +3,11 @@ from typing import Callable, ClassVar, FrozenSet, Literal, Optional, Tuple, Unio
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-ALL_ENCODINGS = frozenset(["real", "integer", "binary", "permutation"])
+ALL_ENCODINGS = frozenset(
+    ["real", "integer", "binary", "permutation", "categorical", "mixed"]
+)
 ONLY_REAL = frozenset(["real"])
+REAL_OR_MIXED = frozenset(["real", "mixed"])
 ONLY_PERMUTATION = frozenset(["permutation"])
 
 
@@ -154,7 +157,7 @@ class Linear(Operator):
     Three children that are linear combinations of the parents.
     """
 
-    encodings: ClassVar[FrozenSet[str]] = ONLY_REAL
+    encodings: ClassVar[FrozenSet[str]] = REAL_OR_MIXED
 
     type: Literal["linear"] = "linear"
 
@@ -164,7 +167,7 @@ class Flat(Operator):
     Each gene has a random value between the ones of the parents.
     """
 
-    encodings: ClassVar[FrozenSet[str]] = ONLY_REAL
+    encodings: ClassVar[FrozenSet[str]] = REAL_OR_MIXED
 
     type: Literal["flat"] = "flat"
 
@@ -178,7 +181,7 @@ class Blend(Operator):
     :type expansion: float
     """
 
-    encodings: ClassVar[FrozenSet[str]] = ONLY_REAL
+    encodings: ClassVar[FrozenSet[str]] = REAL_OR_MIXED
 
     type: Literal["blend"] = "blend"
     expansion: float = Field(0.1, ge=0)
@@ -213,7 +216,7 @@ class SBX(Operator):
     :type eta: float
     """
 
-    encodings: ClassVar[FrozenSet[str]] = ONLY_REAL
+    encodings: ClassVar[FrozenSet[str]] = REAL_OR_MIXED
 
     type: Literal["sbx"] = "sbx"
     eta: float = Field(15.0, ge=0)
@@ -333,23 +336,27 @@ class Mutation(Operator):
 
 class Uniform(Mutation):
     """
-    A gene gets any value between its bounds.
+    A gene gets any value between its bounds, or any other option if it is categorical.
+    The binary genes of a mixed encoding change their value.
     """
 
-    encodings: ClassVar[FrozenSet[str]] = frozenset(["real", "integer"])
+    encodings: ClassVar[FrozenSet[str]] = frozenset(
+        ["real", "integer", "categorical", "mixed"]
+    )
 
     type: Literal["uniform"] = "uniform"
 
 
 class Polynomial(Mutation):
     """
-    A gene gets a value close to the current one.
+    A gene gets a value close to the current one. In a mixed encoding, the genes that are
+    not real change as in ``Uniform``.
 
     :param eta: How close the new value is
     :type eta: float
     """
 
-    encodings: ClassVar[FrozenSet[str]] = ONLY_REAL
+    encodings: ClassVar[FrozenSet[str]] = REAL_OR_MIXED
 
     type: Literal["polynomial"] = "polynomial"
     eta: float = Field(20.0, ge=0)

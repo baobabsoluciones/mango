@@ -279,28 +279,44 @@ class Individual:
         - 'binary': Binary values (0 or 1)
         - 'integer': Integer values between min_bound and max_bound (inclusive)
         - 'permutation': The values from 0 to gene_length - 1 in random order
+        - 'categorical': Positions of the options
+        - 'mixed': The genes of each part, depending on its type
 
         :param random_source: Random generators, the global ones by default
         :type random_source: RandomSource, optional
         """
         generator = (random_source or RandomSource()).numpy
-        if self.encoding == "real":
-            self.genes = generator.uniform(
-                self.min_bound, self.max_bound, self.gene_length
-            )
-
-        elif self.encoding == "binary":
-            self.genes = generator.randint(0, 2, self.gene_length)
-
-        elif self.encoding == "integer":
-            min_bound, max_bound = self.min_bound, self.max_bound
-            if np.ndim(min_bound) > 0 or np.ndim(max_bound) > 0:
-                min_bound = np.array(min_bound, dtype=int)
-                max_bound = np.array(max_bound, dtype=int)
-            self.genes = generator.randint(min_bound, max_bound + 1, self.gene_length)
-
-        elif self.encoding == "permutation":
+        if self.encoding == "permutation":
             self.genes = generator.permutation(self.gene_length)
+        elif self.encoding == "mixed":
+            parts = self.config.encoding.parts.values()
+            self.genes = np.concatenate(
+                [self._draw_genes(part, generator) for part in parts]
+            ).astype(float)
+        else:
+            self.genes = self._draw_genes(self.config.encoding, generator)
+
+    @staticmethod
+    def _draw_genes(encoding, generator) -> np.ndarray:
+        """
+        Draw random genes of one type.
+
+        :param encoding: Encoding of the genes, which can not be a permutation nor mixed
+        :type encoding: Encoding
+        :param generator: Random generator of numpy
+        :return: The genes
+        :rtype: numpy.ndarray
+        """
+        min_bound, max_bound = encoding.bounds
+        if encoding.type == "real":
+            return generator.uniform(min_bound, max_bound, encoding.length)
+        if encoding.type == "binary":
+            genes = generator.randint(0, 2, encoding.length)
+            return np.clip(genes, min_bound, max_bound)
+        if np.ndim(min_bound) > 0 or np.ndim(max_bound) > 0:
+            min_bound = np.array(min_bound, dtype=int)
+            max_bound = np.array(max_bound, dtype=int)
+        return generator.randint(min_bound, max_bound + 1, encoding.length)
 
     def mutate(
         self,
@@ -332,20 +348,37 @@ class Individual:
         for number in range(self.gene_length):
             if generator.uniform(0, 1) > mutation_prob:
                 return number
-            if self.encoding == "real":
-                self._mutate_real(generator)
-            elif self.encoding == "binary":
-                self._mutate_binary(generator)
-            elif self.encoding == "integer":
-                self._mutate_integer(generator)
-            elif self.encoding == "permutation":
+            if self.encoding == "permutation":
                 self._mutate_permutation(generator)
             else:
-                raise NotImplementedError(
-                    f"Mutation is not implemented for encoding {self.encoding}"
-                )
+                self._mutate_gene(generator)
             self._hash = self.__hash__()
         return self.gene_length
+
+    def _mutate_gene(self, generator):
+        """
+        Mutate one gene, chosen at random, depending on its type.
+
+        :param generator: Random generator
+        :raises NotImplementedError: If the type is not supported
+        """
+        position = generator.randint(0, self.gene_length - 1)
+        gene_type = self.encoding
+        if gene_type == "mixed":
+            gene_type = self.config.encoding.types[position]
+
+        if gene_type == "real":
+            self._mutate_real(position, generator)
+        elif gene_type == "binary":
+            self._mutate_binary(position)
+        elif gene_type == "integer":
+            self._mutate_integer(position, generator)
+        elif gene_type == "categorical":
+            self._mutate_categorical(position, generator)
+        else:
+            raise NotImplementedError(
+                f"Mutation is not implemented for encoding {gene_type}"
+            )
 
     def _get_gene_bounds(self, position: int) -> tuple:
         """
@@ -361,30 +394,46 @@ class Individual:
             for bound in (self.min_bound, self.max_bound)
         )
 
-    def _mutate_binary(self, generator):
+    def _mutate_binary(self, gene_position: int):
         """
         Mutate a binary-encoded gene by flipping its value.
 
-        Performs a simple bit flip mutation on a randomly selected gene position.
         Changes 0 to 1 or 1 to 0. A gene whose bounds only allow one of the values is
         not changed.
+
+        :param gene_position: Position of the gene
+        :type gene_position: int
         """
-        gene_position = generator.randint(0, self.gene_length - 1)
         value = 1 - self.genes[gene_position]
         min_bound, max_bound = self._get_gene_bounds(gene_position)
         if min_bound <= value <= max_bound:
             self.genes[gene_position] = value
 
-    def _mutate_integer(self, generator):
+    def _mutate_integer(self, gene_position: int, generator):
         """
         Mutate an integer-encoded gene with a random value.
 
-        Replaces a randomly selected gene with a new random integer value
-        between the minimum and maximum bounds (inclusive).
+        Replaces the gene with a new random integer value between the minimum and
+        maximum bounds (inclusive).
+
+        :param gene_position: Position of the gene
+        :type gene_position: int
+        :param generator: Random generator
         """
-        gene_position = generator.randint(0, self.gene_length - 1)
         min_bound, max_bound = self._get_gene_bounds(gene_position)
         self.genes[gene_position] = generator.randint(int(min_bound), int(max_bound))
+
+    def _mutate_categorical(self, gene_position: int, generator):
+        """
+        Mutate a categorical gene with any of the other options.
+
+        :param gene_position: Position of the gene
+        :type gene_position: int
+        :param generator: Random generator
+        """
+        _, last = self._get_gene_bounds(gene_position)
+        value = generator.randint(0, int(last) - 1)
+        self.genes[gene_position] = value + (value >= self.genes[gene_position])
 
     def _mutate_permutation(self, generator):
         """
@@ -409,16 +458,19 @@ class Individual:
         else:
             self.genes[first : last + 1] = self.genes[first : last + 1][::-1].copy()
 
-    def _mutate_real(self, generator):
+    def _mutate_real(self, gene_position: int, generator):
         """
         Mutate a real-encoded gene.
 
-        A gene is selected at random. Its new value depends on the mutation:
+        The new value depends on the mutation:
 
         - 'uniform': The gene gets any value between its bounds
         - 'polynomial': The gene gets a value close to the current one
+
+        :param gene_position: Position of the gene
+        :type gene_position: int
+        :param generator: Random generator
         """
-        gene_position = generator.randint(0, self.gene_length - 1)
         bounds = self._get_gene_bounds(gene_position)
         if self.config.mutation.type == "polynomial":
             self.genes[gene_position] = self._get_polynomial_value(

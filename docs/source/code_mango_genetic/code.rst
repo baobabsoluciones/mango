@@ -40,7 +40,7 @@ Encodings
 =========
 
 .. automodule:: mango_genetic.config.encodings
-    :members: Real, Integer, Binary, Permutation
+    :members: Real, Integer, Binary, Permutation, Categorical, Mixed
 
 Operators
 =========
