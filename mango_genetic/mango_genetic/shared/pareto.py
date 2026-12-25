@@ -58,6 +58,8 @@ def get_crowding_distance(objectives: np.ndarray, fronts: np.ndarray) -> np.ndar
     :rtype: numpy.ndarray
     """
     distance = np.zeros(len(objectives))
+    limits = np.finfo(float)
+    objectives = np.clip(objectives, limits.min / 4, limits.max / 4)
     for number in np.unique(fronts):
         members = np.flatnonzero(fronts == number)
         for values in objectives[members].T:

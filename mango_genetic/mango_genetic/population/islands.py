@@ -12,6 +12,7 @@ from mango_genetic.population.base_population import Population
 from mango_genetic.problem import Problem
 from mango_genetic.shared.backup import read_backup, write_backup
 from mango_genetic.shared.pareto import HypervolumeTracker
+from mango_genetic.shared.worker_pool import can_start_processes
 
 log = logging.getLogger(__name__)
 
@@ -153,7 +154,7 @@ class Islands:
     After running, ``best`` has the best individual, ``pareto_front`` the solutions if
     there are several objectives, ``populations`` the islands and ``stop_reason`` why
     the algorithm stopped. ``history`` has a dictionary for each exchange, with the
-    generation, the evaluations of all the islands, the elapsed_time and the
+    generation, the evaluations and failures of all the islands, the elapsed_time and the
     best_fitness. With several objectives it also has the hypervolume of the solutions of
     all the islands. The history of each island is in its population.
 
@@ -197,6 +198,8 @@ class Islands:
             self._get_island_config(config, seed, island_changes)
             for seed, island_changes in zip(self._get_seeds(config, number), changes)
         ]
+        if config.evaluation_timeout is not None:
+            raise ValueError("evaluation_timeout can not be used with islands")
         smallest = min(island_config.population_size for island_config in configs)
         if not 1 <= migrants <= smallest // 2:
             raise ValueError(
@@ -365,6 +368,12 @@ class Islands:
         deadline = None if time_limit is None else time() + time_limit
 
         workers = min(self.config.workers, len(self.populations))
+        if workers > 1 and not can_start_processes():
+            log.warning(
+                "The islands evolve in the current process, because it is daemonic and "
+                "can not start others. workers is ignored"
+            )
+            workers = 1
         log.info("Start %d islands in %d processes", len(self.populations), workers)
         executor = None
         if workers > 1:
@@ -752,6 +761,7 @@ class Islands:
         record = {
             "generation": self.generation,
             "evaluations": self._count_evaluations(),
+            "failures": sum(island._count_failures for island in self.populations),
             "elapsed_time": self._elapsed_time,
             "best_fitness": best,
         }

@@ -1,20 +1,19 @@
-from concurrent.futures import ProcessPoolExecutor
-from concurrent.futures import TimeoutError as FutureTimeoutError
-from functools import partial
+import logging
+from collections import deque
 from math import ceil
 from time import monotonic, perf_counter
-from typing import Callable, List, Optional, Union
+from typing import Callable, List, Optional, Tuple, Union
 
 import numpy as np
 
 from mango_genetic.problem import Evaluation, Problem
+from mango_genetic.shared.worker_pool import Failure, WorkerPool, can_start_processes
+
+log = logging.getLogger(__name__)
 
 CHUNKS_PER_WORKER = 4
 MIN_CHUNK_SECONDS = 0.01
 MAX_FIRST_CHUNKS = 200
-
-_worker_evaluator = None
-_worker_local_search = None
 
 
 def evaluate(evaluator: Union[Callable, Problem], genes: List[np.ndarray]) -> list:
@@ -100,47 +99,97 @@ def _evaluate_batch(
     return values.tolist(), data
 
 
-def _start_worker(
-    evaluator: Union[Callable, Problem], local_search: Optional[Callable]
-):
+class _TaskHandler:
     """
-    Store the functions in a worker process, so they are only sent once.
+    Evaluates and improves solutions, in this process or in others.
 
     :param evaluator: Function or Problem that calculates the fitness
     :type evaluator: Union[Callable, Problem]
     :param local_search: Function that improves a solution
     :type local_search: Callable, optional
+    :param fail_fast: If nothing else is evaluated after the first error
+    :type fail_fast: bool
     """
-    global _worker_evaluator, _worker_local_search
-    _worker_evaluator = evaluator
-    _worker_local_search = local_search
 
+    def __init__(
+        self,
+        evaluator: Union[Callable, Problem],
+        local_search: Optional[Callable],
+        fail_fast: bool,
+    ):
+        self._evaluator = evaluator
+        self._local_search = local_search
+        self._fail_fast = fail_fast
 
-def _evaluate_in_worker(genes: List[np.ndarray]) -> tuple:
-    """
-    Evaluate several solutions with the evaluator of the worker.
+    def is_batch(self) -> bool:
+        """
+        Check if the evaluator calculates the fitness of all the solutions in one call.
 
-    :param genes: Genes of each solution
-    :type genes: List[numpy.ndarray]
-    :return: List with the fitness, the violation and the data of each solution, in the
-        same order, and time in seconds
-    :rtype: tuple
-    """
-    start = perf_counter()
-    results = evaluate(_worker_evaluator, genes)
-    return results, perf_counter() - start
+        :return: True if it is a Problem with the batch method
+        :rtype: bool
+        """
+        return isinstance(self._evaluator, Problem) and (
+            self._evaluator.has_batch_fitness()
+        )
 
+    def evaluate(self, genes: List[np.ndarray]) -> Tuple[list, float]:
+        """
+        Evaluate several solutions.
 
-def _improve_in_worker(genes: np.ndarray) -> np.ndarray:
-    """
-    Improve a solution with the local search of the worker.
+        If the evaluation of all of them in one call fails, they are evaluated one by one
+        to find the wrong ones.
 
-    :param genes: Genes of the solution
-    :type genes: numpy.ndarray
-    :return: Genes of the improved solution
-    :rtype: numpy.ndarray
-    """
-    return _worker_local_search(genes)
+        :param genes: Genes of each solution
+        :type genes: List[numpy.ndarray]
+        :return: List with the fitness, the violation and the data of each solution, in
+            the same order, or a Failure, and time in seconds. With fail_fast there may
+            be fewer results
+        :rtype: Tuple[list, float]
+        """
+        start = perf_counter()
+        results = []
+        groups = deque([genes] if self.is_batch() else ([one] for one in genes))
+        while groups:
+            group = groups.popleft()
+            try:
+                results += evaluate(self._evaluator, group)
+            except Exception as error:
+                if len(group) > 1 and not self._fail_fast:
+                    groups.extend([solution] for solution in group)
+                    continue
+                results += [Failure(error)] * len(group)
+                if self._fail_fast:
+                    break
+        return results, perf_counter() - start
+
+    def is_failed(self, answer: Union[Failure, np.ndarray, tuple]) -> bool:
+        """
+        Check if no more solutions have to be evaluated because of an error.
+
+        :param answer: Result of evaluate or improve
+        :type answer: Union[Failure, numpy.ndarray, tuple]
+        :return: True if there is an error and fail_fast is set
+        :rtype: bool
+        """
+        if not self._fail_fast:
+            return False
+        if isinstance(answer, tuple):
+            return any(isinstance(result, Failure) for result in answer[0])
+        return isinstance(answer, Failure)
+
+    def improve(self, genes: np.ndarray) -> Union[np.ndarray, Failure]:
+        """
+        Improve a solution with the local search.
+
+        :param genes: Genes of the solution
+        :type genes: numpy.ndarray
+        :return: Genes of the improved solution, or a Failure
+        :rtype: Union[numpy.ndarray, Failure]
+        """
+        try:
+            return self._local_search(genes.copy())
+        except Exception as error:
+            return Failure(error)
 
 
 class FitnessEvaluator:
@@ -154,6 +203,8 @@ class FitnessEvaluator:
     solutions. If they are fast the chunks are bigger, because sending each of them takes
     more than the evaluation.
 
+    The errors are not raised: the result of the solution is a Failure.
+
     :param evaluator: Function or Problem that calculates the fitness
     :type evaluator: Union[Callable, Problem]
     :param workers: Number of processes. With 1 the current process is used
@@ -161,6 +212,11 @@ class FitnessEvaluator:
     :param local_search: Function that receives the genes of a solution and returns the
         genes of a better one. It is only needed to use improve
     :type local_search: Callable, optional
+    :param timeout: Maximum time of each evaluation, in seconds. Another process is
+        used even if workers is 1, to be able to stop it
+    :type timeout: float, optional
+    :param fail_fast: If the solutions after the first error are not evaluated
+    :type fail_fast: bool
     """
 
     def __init__(
@@ -168,26 +224,32 @@ class FitnessEvaluator:
         evaluator: Union[Callable, Problem],
         workers: int = 1,
         local_search: Optional[Callable] = None,
+        timeout: Optional[float] = None,
+        fail_fast: bool = False,
     ):
-        self._evaluator = evaluator
+        self._handler = _TaskHandler(evaluator, local_search, fail_fast)
         self._workers = workers
-        self._local_search = local_search
-        self._executor = None
+        self._timeout = timeout
+        self._pool = None
         self._seconds_per_solution = None
 
     def __enter__(self):
-        if self._workers > 1:
-            self._executor = ProcessPoolExecutor(
-                max_workers=self._workers,
-                initializer=_start_worker,
-                initargs=(self._evaluator, self._local_search),
+        if self._workers == 1 and self._timeout is None:
+            return self
+        if can_start_processes():
+            self._pool = WorkerPool(self._workers, self._handler)
+        else:
+            log.warning(
+                "The solutions are evaluated in the current process, because it is "
+                "daemonic and can not start others. workers and evaluation_timeout are "
+                "ignored"
             )
         return self
 
     def __exit__(self, *exception_info):
-        if self._executor is not None:
-            self._executor.shutdown(cancel_futures=True)
-            self._executor = None
+        if self._pool is not None:
+            self._pool.close()
+            self._pool = None
 
     def __call__(
         self, genes: List[np.ndarray], deadline: Optional[float] = None
@@ -199,39 +261,69 @@ class FitnessEvaluator:
         that have already started are not interrupted, and all the solutions of a batch
         method are one evaluation.
 
+        If a process dies or takes too long with several solutions, they are evaluated
+        again one by one to find the wrong one.
+
         :param genes: Genes of each solution
         :type genes: List[numpy.ndarray]
         :param deadline: Time of the monotonic clock, in seconds
         :type deadline: float, optional
         :return: Tuple with the fitness, the violation and the data of each solution, in
-            the same order, or None if it was not evaluated because of the deadline
+            the same order, a Failure if there was an error, or None if it was not
+            evaluated because of the deadline
         :rtype: list
         """
         if len(genes) == 0:
             return []
 
-        if self._executor is not None:
+        if self._pool is not None:
             size = self._get_chunk_size(len(genes))
-        elif deadline is None or self._is_batch():
+        elif deadline is None or self._handler.is_batch():
             size = len(genes)
         else:
             size = 1
-        chunks = [genes[i : i + size] for i in range(0, len(genes), size)]
+        results = self._evaluate_chunks(genes, size, deadline)
 
-        if self._executor is None:
-            results = self._map(partial(evaluate, self._evaluator), chunks, deadline)
-        else:
-            answers = self._map(_evaluate_in_worker, chunks, deadline)
-            finished = [answer for answer in answers if answer is not None]
-            self._seconds_per_solution = sum(seconds for _, seconds in finished) / sum(
-                len(values) for values, _ in finished
-            )
-            results = [answer and answer[0] for answer in answers]
-        return [
-            result
-            for chunk, values in zip(chunks, results)
-            for result in (values or [None] * len(chunk))
+        lost = [
+            position
+            for position, result in enumerate(results)
+            if isinstance(result, Failure) and result.is_interrupted
         ]
+        if lost and size > 1:
+            again = self._evaluate_chunks([genes[i] for i in lost], 1, deadline)
+            for position, result in zip(lost, again):
+                results[position] = result
+        return results
+
+    def _evaluate_chunks(
+        self, genes: List[np.ndarray], size: int, deadline: Optional[float]
+    ) -> list:
+        """
+        Evaluate several solutions in groups of the same size.
+
+        :param genes: Genes of each solution
+        :type genes: List[numpy.ndarray]
+        :param size: Number of solutions of each group
+        :type size: int
+        :param deadline: Time of the monotonic clock, in seconds
+        :type deadline: float, optional
+        :return: Result of each solution, as in __call__
+        :rtype: list
+        """
+        chunks = [genes[i : i + size] for i in range(0, len(genes), size)]
+        results = []
+        number, total_seconds = 0, 0.0
+        for chunk, answer in zip(chunks, self._map("evaluate", chunks, deadline)):
+            if answer is None or isinstance(answer, Failure):
+                results += [answer] * len(chunk)
+                continue
+            values, seconds = answer
+            number += len(values)
+            total_seconds += seconds
+            results += values + [None] * (len(chunk) - len(values))
+        if number > 0:
+            self._seconds_per_solution = total_seconds / number
+        return results
 
     def _get_chunk_size(self, number: int) -> int:
         """
@@ -246,7 +338,7 @@ class FitnessEvaluator:
         :rtype: int
         """
         biggest = ceil(number / (self._workers * CHUNKS_PER_WORKER))
-        if self._is_batch():
+        if self._handler.is_batch():
             return biggest
         if self._seconds_per_solution is None:
             return min(biggest, ceil(number / MAX_FIRST_CHUNKS))
@@ -254,23 +346,12 @@ class FitnessEvaluator:
             return biggest
         return ceil(MIN_CHUNK_SECONDS / self._seconds_per_solution)
 
-    def _is_batch(self) -> bool:
+    def _map(self, method: str, items: list, deadline: Optional[float]) -> list:
         """
-        Check if the evaluator calculates the fitness of all the solutions in one call.
+        Apply a method of the handler to several items, in the processes if there are any.
 
-        :return: True if it is a Problem with the batch method
-        :rtype: bool
-        """
-        return isinstance(self._evaluator, Problem) and (
-            self._evaluator.has_batch_fitness()
-        )
-
-    def _map(self, function: Callable, items: list, deadline: Optional[float]) -> list:
-        """
-        Apply a function to several items, in the processes if there are any.
-
-        :param function: Function that receives an item
-        :type function: Callable
+        :param method: Name of the method
+        :type method: str
         :param items: Items, at least one
         :type items: list
         :param deadline: Time of the monotonic clock after which no item is started,
@@ -279,30 +360,20 @@ class FitnessEvaluator:
         :return: Result of each item, None if it was not started
         :rtype: list
         """
-        if self._executor is None:
-            results = [function(items[0])]
-            for item in items[1:]:
-                if deadline is not None and monotonic() >= deadline:
-                    break
-                results.append(function(item))
-            return results + [None] * (len(items) - len(results))
+        if self._pool is not None:
+            timeout = self._timeout if method == "evaluate" else None
+            return self._pool.map(
+                method, items, deadline, timeout, self._handler.is_failed
+            )
 
-        futures = [self._executor.submit(function, item) for item in items]
-        results = [futures[0].result()]
-        for future in futures[1:]:
-            timeout = None if deadline is None else max(0.0, deadline - monotonic())
-            try:
-                results.append(future.result(timeout))
-            except FutureTimeoutError:
-                if not future.done():
-                    break
-                results.append(future.result())
-        pending = futures[len(results) :]
-        cancelled = [future.cancel() for future in reversed(pending)][::-1]
-        return results + [
-            None if is_cancelled else future.result()
-            for future, is_cancelled in zip(pending, cancelled)
-        ]
+        function = getattr(self._handler, method)
+        results = [function(items[0])]
+        for item in items[1:]:
+            is_late = deadline is not None and monotonic() >= deadline
+            if is_late or self._handler.is_failed(results[-1]):
+                break
+            results.append(function(item))
+        return results + [None] * (len(items) - len(results))
 
     def improve(
         self, genes: List[np.ndarray], deadline: Optional[float] = None
@@ -315,14 +386,10 @@ class FitnessEvaluator:
         :param deadline: Time of the monotonic clock after which no solution is
             improved, except the first one
         :type deadline: float, optional
-        :return: Genes of the improved solutions, in the same order, or None if they
-            were not improved because of the deadline
+        :return: Genes of the improved solutions, in the same order, a Failure if there
+            was an error, or None if they were not improved because of the deadline
         :rtype: list
         """
         if len(genes) == 0:
             return []
-        if self._executor is None:
-            return self._map(
-                lambda solution: self._local_search(solution.copy()), genes, deadline
-            )
-        return self._map(_improve_in_worker, genes, deadline)
+        return self._map("improve", genes, deadline)

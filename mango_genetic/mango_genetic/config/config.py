@@ -199,6 +199,14 @@ class GeneticConfig(BaseModel):
     :type seed: int, optional
     :param workers: Number of processes used to calculate the fitness
     :type workers: int
+    :param on_error: What to do when a solution can not be evaluated, because there is
+        an exception, its fitness is not a number, its process dies or it takes more
+        than evaluation_timeout. With ``raise`` the algorithm stops with the error, and
+        with ``discard`` it continues with the other solutions
+    :type on_error: str
+    :param evaluation_timeout: Maximum time of the evaluation of a solution, in seconds.
+        It uses other processes even if workers is 1
+    :type evaluation_timeout: float, optional
     :param log_interval: Generations between two log messages. By default, only the
         start and the end are logged
     :type log_interval: int, optional
@@ -251,6 +259,8 @@ class GeneticConfig(BaseModel):
     on_generation: Optional[Callable] = None
     seed: Optional[int] = Field(None, ge=0, lt=2**32)
     workers: int = Field(1, ge=1)
+    on_error: Literal["raise", "discard"] = "raise"
+    evaluation_timeout: Optional[float] = Field(None, gt=0)
     log_interval: Optional[int] = Field(None, ge=1)
     backup: Annotated[
         Optional[Backup],

@@ -97,6 +97,8 @@ Only **objective**, **encoding** and **crossover** are required.
 - **on_generation**: A function that is called after each generation. See :doc:`usage`.
 - **seed**: The seed for the random numbers. With a seed the results can be reproduced, and they do not depend on other code that uses random numbers. By default the global generators of `random` and `numpy.random` are used.
 - **workers**: The number of processes used to calculate the fitness. It defaults to 1, which means that everything runs in the current process. See :doc:`usage`.
+- **on_error**: What to do when a solution can not be evaluated: ``raise``, which is the default, stops with the error, and ``discard`` continues with the other solutions. See :doc:`usage`.
+- **evaluation_timeout**: The maximum time of the evaluation of a solution, in seconds. By default there is no limit. See :doc:`usage`.
 - **log_interval**: The number of generations between two log messages with the state of the population. By default only the start and the end are logged. See :doc:`usage`.
 - **backup**: The path of the file where the state is saved, or a ``Backup`` object with the parameters **path** and **interval** (generations between one backup and the next one, 10 by default). By default there is no backup. See :doc:`usage`.
 

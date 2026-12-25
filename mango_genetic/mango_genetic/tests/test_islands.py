@@ -423,6 +423,7 @@ class TestIslandsRun(TestCase):
             {"interval": 0},
             {"migrants": 0},
             {"migrants": 11},
+            {"evaluation_timeout": 1},
             {"solutions": [[0] * 10] * 61},
             {"changes": []},
             {"changes": [{}]},

@@ -31,12 +31,15 @@ Added
 - ``on_generation`` parameter, a function called after each generation, and the method ``cancel`` to stop the algorithm
 - The evaluator can return an ``Evaluation`` with more information about the solution, which is in the attribute ``data`` of the individual
 - ``stop_reason`` attribute with the condition that stopped the algorithm
+- ``on_error`` parameter, to continue without the solutions that can not be evaluated, and ``evaluation_timeout``, the maximum time of each evaluation. The history has the number of ``failures``
 - ``workers`` parameter to calculate the fitness in several processes. The slow solutions are sent one by one, and the fast ones in groups
 - ``Problem.calculate_fitness_batch`` to calculate the fitness of all the individuals in one call
 - ``initial_solutions`` argument in ``Population`` to start from known solutions
 
 Fixed
 -----
+- A fitness that is not a number (NaN) made ``best`` wrong without any warning. Now it is an error, unless the solution is infeasible
+- ``roulette`` selection and ``elitist-stochastic`` replacement failed with an infinite fitness
 - The algorithm stopped because of the lack of diversity when the individuals had the same fitness, even if their genes were different. Now the genes are compared
 - ``elitist`` replacement kept the wrong individuals when maximizing
 - ``rank`` selection favoured the worst individuals; ``order`` and ``elitism`` selection used wrong positions when the population was not sorted
