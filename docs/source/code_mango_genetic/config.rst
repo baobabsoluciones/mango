@@ -115,3 +115,19 @@ An example of the `.yml` file can be seen following:
 
     [mutation]
     generation_adaptative = 10
+
+Local search section
+====================
+
+The section for the local search is only used if a function is given in the argument `local_search` when creating the population. See :doc:`usage` for more information. It has the following parameters:
+
+- **local_search_size**: The number of individuals improved each time. It has to be an integer value and it defaults to 1.
+- **local_search_interval**: The number of generations between one use of the local search and the next one. It has to be an integer value and it defaults to 1, which means that it is used in every generation.
+
+An example of the `.yml` file can be seen following:
+
+.. code-block:: yaml
+
+    [local_search]
+    local_search_size = 5
+    local_search_interval = 10

@@ -31,6 +31,7 @@ DEFAULT_SECTIONS = {
     "selection": {"elitism_size": 5, "tournament_size": 2, "rank_pressure": 2},
     "crossover": {"blend_expansion": 0.5},
     "mutation": {"generation_adaptative": 5},
+    "local_search": {},
 }
 
 
@@ -42,6 +43,7 @@ OPTIONAL_PARAMETERS = {
     "main": ["seed", "time_limit", "max_stagnation", "workers", "avoid_duplicates"],
     "crossover": ["offspring_size"],
     "mutation": ["permutation_mutation"],
+    "local_search": ["local_search_size", "local_search_interval"],
 }
 
 

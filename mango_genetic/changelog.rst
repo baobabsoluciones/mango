@@ -9,6 +9,7 @@ and this project adheres to `Semantic Versioning <https://semver.org/spec/v2.0.0
 Added
 -----
 - ``crossover``, ``mutation`` and ``repair`` arguments in ``Population`` to use functions defined by the user
+- ``local_search`` argument in ``Population`` to improve the best individuals of each generation, controlled with the parameters ``local_search_size`` and ``local_search_interval``
 - ``permutation`` encoding, with the crossovers ``ox`` and ``pmx`` and the mutations ``swap``, ``insertion`` and ``inversion``
 - ``avoid_duplicates`` parameter to discard the offspring with the same genes as another individual
 - ``seed`` parameter to reproduce the results without using the global random generators
