@@ -12,6 +12,7 @@ Added
 - ``local_search`` argument in ``Population`` to improve the best individuals of each generation, controlled with the parameters ``local_search_size`` and ``local_search_interval``
 - ``gene_min_value`` and ``gene_max_value`` can have a different value for each gene
 - ``Problem.calculate_violation`` to define constraints without adding penalties to the fitness. The individuals have the attributes ``violation`` and ``is_feasible``
+- Several objectives with NSGA-II: ``optimization_objective`` can have one value for each objective, and the solutions are in ``Population.pareto_front``
 - ``permutation`` encoding, with the crossovers ``ox`` and ``pmx`` and the mutations ``swap``, ``insertion`` and ``inversion``
 - ``avoid_duplicates`` parameter to discard the offspring with the same genes as another individual
 - ``seed`` parameter to reproduce the results without using the global random generators

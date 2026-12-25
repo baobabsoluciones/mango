@@ -5,11 +5,15 @@ from typing import Callable, Iterable, Optional, Union
 
 import numpy as np
 from mango_genetic.config import GeneticBaseConfig
-from mango_genetic.const import PERMUTATION_CROSSOVER_METHODS
+from mango_genetic.const import (
+    MULTIOBJECTIVE_SELECTION_METHODS,
+    PERMUTATION_CROSSOVER_METHODS,
+)
 from mango_genetic.individual import Individual
 from mango_genetic.problem import Problem
 from mango_genetic.shared.evaluation import FitnessEvaluator
 from mango_genetic.shared.exceptions import GeneticDiversity, ConfigurationError
+from mango_genetic.shared.pareto import get_crowding_distance, get_fronts
 from mango_genetic.shared.random_source import RandomSource
 
 
@@ -51,6 +55,10 @@ class Population:
     After running, ``best`` has the best individual found and ``stop_reason`` tells why
     the algorithm stopped: ``max_generations``, ``time_limit``, ``stagnation`` or
     ``diversity``.
+
+    If optimization_objective has several values, the population evolves with NSGA-II.
+    Then there is not a single best individual, so ``best`` is None and the solutions
+    are in ``pareto_front``.
     """
 
     def __init__(
@@ -70,6 +78,8 @@ class Population:
         self.max_generations = self.config("max_generations")
         self.population_size = self.config("population_size")
         self._optimization_objective = self.config("optimization_objective")
+        self._is_multiobjective = isinstance(self._optimization_objective, tuple)
+        self._is_started = False
         self.population = np.array([], dtype=Individual)
         self.selection_probs = []
         self._cumulative_probs = None
@@ -171,6 +181,9 @@ class Population:
                 f"genes, but gene_length is {self._gene_length}"
             )
 
+        if self._is_multiobjective:
+            self._check_multiobjective_config()
+
         if self._replacement_type == "only-offspring" and self._avoid_duplicates:
             raise ConfigurationError(
                 "avoid_duplicates can not be used with replacement type only-offspring, "
@@ -191,9 +204,55 @@ class Population:
             [] if initial_solutions is None else initial_solutions
         )
 
+    def _check_multiobjective_config(self):
+        """
+        Check that the configuration can be used with several objectives.
+
+        :raises ConfigurationError: If any of the parameters needs a single fitness
+            value for each individual
+        """
+        for name, value, allowed in [
+            ("selection", self._selection_type, MULTIOBJECTIVE_SELECTION_METHODS),
+            ("replacement", self._replacement_type, ["elitist"]),
+            (
+                "mutation_control",
+                self._mutation_type,
+                ["static", "gene-based", "population-based"],
+            ),
+        ]:
+            if value not in allowed:
+                raise ConfigurationError(
+                    f"{name} can not be {value} with several objectives. It has to be "
+                    f"one of the following: {allowed}"
+                )
+        if self._max_stagnation:
+            raise ConfigurationError(
+                "max_stagnation can not be used with several objectives, as there is "
+                "not a single best solution. Use max_generations or time_limit"
+            )
+
     # -------------------
     # Property methods
     # -------------------
+    @property
+    def pareto_front(self) -> np.ndarray:
+        """
+        Get the individuals of the population that are not dominated by any other.
+
+        There is only one individual for each different set of genes, and they are
+        sorted by their fitness. If no feasible solution was found, they are infeasible.
+
+        :return: Array of individuals, empty if the population is not evaluated
+        :rtype: numpy.ndarray
+        """
+        if len(self.population) == 0 or self.population[0].fitness is None:
+            return np.array([], dtype=Individual)
+
+        fronts = get_fronts(*self._get_objectives(self.population))
+        different = {ind.genes.tobytes(): ind for ind in self.population[fronts == 0]}
+        front = sorted(different.values(), key=self.extract_fitness)
+        return np.array(front, dtype=Individual)
+
     @property
     def config(self):
         """
@@ -276,11 +335,13 @@ class Population:
         if len(self.population) == 0:
             self.init_population()
             self._repair(self.population)
-        if self.best is None:
+        if self.best is None and not self._is_started:
             self.update_population()
             self._improve(self.population)
             self.update_best()
-            self._coefficient_variation = self._calculate_coefficient_variation()
+            if not self._is_multiobjective:
+                self._coefficient_variation = self._calculate_coefficient_variation()
+            self._is_started = True
 
         while self.generation <= self.max_generations:
             if self._time_limit and monotonic() - start >= self._time_limit:
@@ -572,7 +633,13 @@ class Population:
         problem has constraints the feasible individuals are always better. Both the
         current population and the offspring are considered, so it has to be called
         before the replacement phase to not miss offspring that do not survive.
+
+        With several objectives there is not a single best individual, so nothing is
+        done.
         """
+        if self._is_multiobjective:
+            return
+
         candidates = np.concatenate((self.population, self.offspring))
         current_best = min(candidates, key=self._get_comparison_key)
 
@@ -686,9 +753,14 @@ class Population:
 
         Simulates tournaments where individuals compete against each other,
         with the winner being selected based on fitness. Selection probability
-        is proportional to the number of tournament wins.
+        is proportional to the number of tournament wins. With several objectives, the
+        winner is the one with the best front and, if it is the same, the highest
+        crowding distance.
         """
-        fitness_values = self._get_comparable_fitness(self.population)
+        if self._is_multiobjective:
+            fitness_values = np.argsort(self._best_first(self.population))
+        else:
+            fitness_values = self._get_comparable_fitness(self.population)
         find_winner = np.argmax if self._optimization_objective == "max" else np.argmin
 
         tournaments = self._draw_tournaments(self._offspring_size * 2)
@@ -1270,13 +1342,43 @@ class Population:
 
         :param population: Array of individuals to evaluate
         :type population: numpy.ndarray
+        :raises ValueError: If the number of values of the fitness is not the number of
+            objectives
         """
         pending = [ind for ind in population if ind.fitness is None]
         evaluate = self._fitness_evaluator or FitnessEvaluator(self.evaluator)
         results = evaluate([ind.genes for ind in pending])
         for ind, (fitness, violation) in zip(pending, results):
-            ind.fitness = fitness
+            ind.fitness = self._check_fitness(fitness)
             ind.violation = violation
+
+    def _check_fitness(
+        self, fitness: Union[float, Iterable[float]]
+    ) -> Union[float, tuple]:
+        """
+        Check that the fitness has as many values as objectives.
+
+        :param fitness: Result of the evaluator for one individual
+        :type fitness: Union[float, Iterable[float]]
+        :return: The fitness, as a tuple if there are several objectives
+        :rtype: Union[float, tuple]
+        :raises ValueError: If the number of values is not the number of objectives
+        """
+        if not self._is_multiobjective:
+            if np.ndim(fitness) > 0:
+                raise ValueError(
+                    "The fitness has several values, but there is only one objective. "
+                    "Set one direction for each of them in optimization_objective"
+                )
+            return fitness
+
+        number = len(self._optimization_objective)
+        if np.shape(fitness) != (number,):
+            raise ValueError(
+                f"The fitness should have {number} values, one for each objective, but "
+                f"its shape is {np.shape(fitness)}"
+            )
+        return tuple(float(value) for value in fitness)
 
     # -------------------
     # Local search
@@ -1409,6 +1511,8 @@ class Population:
         """
         Check if an individual is strictly better than another one.
 
+        With several objectives, it is better if it dominates the other one.
+
         :param individual: Evaluated individual
         :type individual: Individual
         :param other: Evaluated individual to compare with
@@ -1416,6 +1520,8 @@ class Population:
         :return: True if the first one is better
         :rtype: bool
         """
+        if self._is_multiobjective:
+            return individual.dominates(other)
         return self._get_comparison_key(individual) < self._get_comparison_key(other)
 
     def _get_comparison_key(self, individual: Individual) -> tuple:
@@ -1471,11 +1577,19 @@ class Population:
         lowest fitness when minimizing and the highest fitness when maximizing. The
         infeasible individuals go last, sorted by their violation.
 
+        With several objectives they are sorted as in NSGA-II: first by front, and
+        inside each front from the most isolated individual to the most crowded one.
+
         :param population: Array of evaluated individuals
         :type population: numpy.ndarray
         :return: Positions of the individuals from best to worst
         :rtype: numpy.ndarray
         """
+        if self._is_multiobjective:
+            objectives, violation = self._get_objectives(population)
+            fronts = get_fronts(objectives, violation)
+            return np.lexsort((-get_crowding_distance(objectives, fronts), fronts))
+
         fitness_values = np.array(
             [self.extract_fitness(obj) for obj in population], dtype=float
         )
@@ -1486,6 +1600,23 @@ class Population:
         if violation.any():
             return np.lexsort((fitness_values, violation))
         return np.argsort(fitness_values)
+
+    def _get_objectives(self, population: np.ndarray) -> tuple:
+        """
+        Get the objectives and the violation of the constraints of a population.
+
+        :param population: Array of evaluated individuals
+        :type population: numpy.ndarray
+        :return: Matrix with one individual in each row and one objective in each
+            column, with the sign changed in those to maximize, and array with the
+            violation of each individual
+        :rtype: tuple
+        """
+        directions = np.atleast_1d(self._optimization_objective)
+        signs = np.where(directions == "max", -1.0, 1.0)
+        fitness_values = np.array([obj.fitness for obj in population], dtype=float)
+        violation = np.array([obj.violation for obj in population])
+        return fitness_values.reshape(len(population), -1) * signs, violation
 
     def _fitness_proportional_probs(self, population: np.ndarray) -> np.ndarray:
         """

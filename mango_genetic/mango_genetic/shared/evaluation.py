@@ -17,7 +17,8 @@ def evaluate(evaluator: Union[Callable, Problem], genes: List[np.ndarray]) -> li
 
     If the evaluator is a Problem that implements the batch methods, all the solutions
     are evaluated in one call. If not, they are evaluated one by one. The violation is
-    0 if the evaluator does not have constraints.
+    0 if the evaluator does not have constraints. With several objectives, the fitness
+    of each solution is a sequence.
 
     :param evaluator: Function or Problem that calculates the fitness
     :type evaluator: Union[Callable, Problem]
@@ -31,7 +32,7 @@ def evaluate(evaluator: Union[Callable, Problem], genes: List[np.ndarray]) -> li
     is_problem = isinstance(evaluator, Problem)
 
     if is_problem and evaluator.has_batch_fitness():
-        fitness = _evaluate_batch(evaluator.calculate_fitness_batch, genes)
+        fitness = _evaluate_batch(evaluator.calculate_fitness_batch, genes, True)
     else:
         fitness = [evaluator(solution) for solution in genes]
 
@@ -47,7 +48,9 @@ def evaluate(evaluator: Union[Callable, Problem], genes: List[np.ndarray]) -> li
     return [(value, max(0.0, float(v))) for value, v in zip(fitness, violation)]
 
 
-def _evaluate_batch(method: Callable, genes: List[np.ndarray]) -> list:
+def _evaluate_batch(
+    method: Callable, genes: List[np.ndarray], several_values: bool = False
+) -> list:
     """
     Evaluate several solutions with one of the batch methods of a Problem.
 
@@ -55,14 +58,18 @@ def _evaluate_batch(method: Callable, genes: List[np.ndarray]) -> list:
     :type method: Callable
     :param genes: Genes of each solution
     :type genes: List[numpy.ndarray]
-    :return: Value of each solution
+    :param several_values: If the method can return a matrix, with the values of each
+        solution in one row
+    :type several_values: bool
+    :return: Value, or list of values, of each solution
     :rtype: list
     :raises ValueError: If the method does not return one value for each solution
     """
     values = np.asarray(method(np.array(genes)))
-    if values.shape != (len(genes),):
+    if values.shape[:1] != (len(genes),) or values.ndim > 1 + several_values:
         raise ValueError(
-            f"{method.__name__} should return an array of shape ({len(genes)},), "
+            f"{method.__name__} should return a value for each of the {len(genes)} "
+            f"solutions, "
             f"but its shape is {values.shape}"
         )
     return values.tolist()

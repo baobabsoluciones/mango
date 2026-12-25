@@ -85,6 +85,42 @@ This would be done as follows:
     population = Population(config, problem)
     population.run()
 
+Several objectives
+==================
+
+When there are several objectives in conflict, such as cost and quality, there is not a single best solution. The result is the Pareto front: the solutions that can not improve one objective without making another one worse. It is calculated with NSGA-II :cite:p:`deb2002fast`.
+
+To use it, set the direction of each objective in the configuration, with a ``tournament`` selection and an ``elitist`` replacement:
+
+.. code-block:: ini
+
+    [main]
+    optimization_objective  = min max
+    selection               = tournament
+    replacement             = elitist
+
+The fitness function has to return one value for each objective, in the same order:
+
+.. code-block:: python
+
+    def cost_and_quality(genes):
+        return genes @ costs, genes @ qualities
+
+    population = Population(config, cost_and_quality)
+    population.run()
+
+    for individual in population.pareto_front:
+        print(individual.genes, individual.fitness)
+
+There are some things to take into account when using several objectives:
+
+- The front has at most ``population_size`` solutions, so use a bigger population to have more alternatives.
+- It works better with two or three objectives. With more, almost no solution dominates another and the search loses direction.
+- The attribute ``best`` is ``None``, and :attr:`max_stagnation`, the ``adaptative`` mutation control and the ``roulette`` selection can not be used.
+- With encodings that are not ``real``, it is recommended to set ``avoid_duplicates`` to ``true``.
+- Constraints work in the same way: a feasible solution dominates any infeasible one. A ``local_search`` only replaces a solution if the new one dominates it.
+- :meth:`calculate_fitness_batch<mango_genetic.problem.Problem.calculate_fitness_batch>` has to return a matrix with one solution in each row and one objective in each column.
+
 Constraints
 ===========
 
