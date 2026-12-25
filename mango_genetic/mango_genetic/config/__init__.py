@@ -1,6 +1,7 @@
 from .config import GeneticConfig
 from .encodings import Binary, Categorical, Integer, Mixed, Permutation, Real
 from .operators import (
+    LSHADE,
     OX,
     PMX,
     SBX,

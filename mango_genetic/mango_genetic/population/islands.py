@@ -198,6 +198,8 @@ class Islands:
             self._get_island_config(config, seed, island_changes)
             for seed, island_changes in zip(self._get_seeds(config, number), changes)
         ]
+        if config.algorithm != "genetic":
+            raise ValueError(f"{config.algorithm.type} can not be used with islands")
         if config.evaluation_timeout is not None:
             raise ValueError("evaluation_timeout can not be used with islands")
         smallest = min(island_config.population_size for island_config in configs)

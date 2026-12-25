@@ -34,7 +34,9 @@ class Individual:
         self.violations = None
         self.data = None
         self.crossover_type = None
-        self.mutation_type = config.mutation.type if config else None
+        self.mutation_type = (
+            config.mutation.type if config and config.mutation else None
+        )
         self.idx = idx
         self.config = config
         self.parents_idx = None
