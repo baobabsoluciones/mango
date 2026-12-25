@@ -20,6 +20,7 @@ Added
 - ``sigma_xi`` and ``sigma_eta`` parameters of the ``gaussian`` crossover
 - ``Islands``, to evolve several populations in parallel that exchange their best individuals
 - ``permutation`` encoding, with the crossovers ``ox`` and ``pmx`` and the mutations ``swap``, ``insertion`` and ``inversion``
+- ``uobx`` and ``edge-recombination`` crossovers for permutations, and ``auto`` crossover and mutation, which use more often the operators that work better in each problem
 - ``avoid_duplicates`` parameter to discard the offspring with the same genes as another individual. It is true by default, except with the ``only-offspring`` replacement
 - ``cache_size`` parameter. The fitness of the last solutions is remembered, to not evaluate the same one twice
 - ``seed`` parameter to reproduce the results without using the global random generators

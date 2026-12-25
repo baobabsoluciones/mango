@@ -61,6 +61,17 @@ With the `real` encoding there are two mutations, which give a different value t
 - `uniform`: any value between the bounds. It explores more, but it hardly ever refines a good solution.
 - `polynomial`: a value close to the current one, with the distribution used in NSGA-II :cite:p:`deb2002fast`. The parameter ``eta`` controls how close.
 
+Mutation of permutations
+========================
+
+With the `permutation` encoding there are three mutations:
+
+- `swap`: two genes exchange their positions.
+- `insertion`: a gene moves to another position.
+- `inversion`: the genes between two positions are reversed.
+
+The mutation `auto` uses the three of them, more often the ones that work better. See :ref:`permutation-operators-label` to choose one.
+
 Custom mutation
 ===============
 

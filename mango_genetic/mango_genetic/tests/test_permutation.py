@@ -7,8 +7,8 @@ from mango_genetic.population import Population
 from mango_genetic.shared.random_source import RandomSource
 from mango_genetic.tests.test_operators import build_config
 
-CROSSOVERS = ["ox", "pmx"]
-MUTATIONS = ["swap", "insertion", "inversion"]
+CROSSOVERS = ["ox", "pmx", "uobx", "edge-recombination", "auto"]
+MUTATIONS = ["swap", "insertion", "inversion", "auto"]
 
 
 def distance_to_sorted(genes):
@@ -92,6 +92,44 @@ class TestPermutation(TestCase):
                     np.testing.assert_array_equal(np.sort(child), np.arange(6))
                     np.testing.assert_array_equal(child[start:end], first[start:end])
 
+    def test_uobx_child(self):
+        first = np.array([1, 2, 3, 4, 5, 6, 7, 8, 9]) - 1
+        second = np.array([9, 3, 7, 8, 2, 6, 5, 1, 4]) - 1
+        is_kept = np.isin(np.arange(9), [0, 3, 4, 7])
+        child = Population._uobx_child(first, second, is_kept)
+        np.testing.assert_array_equal(child + 1, [1, 9, 3, 4, 5, 7, 2, 8, 6])
+        for value, expected in [(True, first), (False, second)]:
+            child = Population._uobx_child(first, second, np.full(9, value))
+            np.testing.assert_array_equal(child, expected)
+
+    def test_edge_recombination_child(self):
+        class First:
+            def random(self):
+                return 0.0
+
+        first = np.array([0, 1, 2, 3, 4, 5])
+        second = np.array([2, 4, 3, 1, 0, 5])
+        child = Population._edge_recombination_child(first, second, First())
+        np.testing.assert_array_equal(child, [0, 1, 3, 2, 4, 5])
+
+    def test_edge_recombination_keeps_the_neighbours(self):
+        def get_edges(genes):
+            return {frozenset(edge) for edge in zip(genes, np.roll(genes, 1))}
+
+        generator = RandomSource(1)
+        new = 0
+        for _ in range(50):
+            first, second = (generator.numpy.permutation(20) for _ in range(2))
+            child = Population._edge_recombination_child(
+                first, second, generator.python
+            )
+            np.testing.assert_array_equal(np.sort(child), np.arange(20))
+            self.assertEqual(child[0], first[0])
+            new += len(get_edges(child) - get_edges(first) - get_edges(second))
+            same = Population._edge_recombination_child(first, first, generator.python)
+            self.assertEqual(get_edges(same), get_edges(first))
+        self.assertLess(new / 50, 3)
+
     def test_mutations(self):
         class FixedPositions:
             def __init__(self, origin, target):
@@ -142,6 +180,9 @@ class TestPermutation(TestCase):
             ("permutation", "blend"),
             ("integer", "ox"),
             ("real", "pmx"),
+            ("real", "uobx"),
+            ("binary", "edge-recombination"),
+            ("integer", "auto"),
         ]:
             with self.subTest(encoding=encoding, crossover=crossover):
                 self.assertRaises(

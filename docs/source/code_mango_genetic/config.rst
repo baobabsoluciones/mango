@@ -205,8 +205,20 @@ Crossover
       - ``pmx``
       - Permutation
       -
+    * - ``UOBX``
+      - ``uobx``
+      - Permutation
+      -
+    * - ``EdgeRecombination``
+      - ``edge-recombination``
+      - Permutation
+      -
+    * - ``AutoCrossover``
+      - ``auto``
+      - Permutation
+      - **operators**: names of the crossovers that can be used, by default the other four for permutations
 
-A function can also be used. See :doc:`usage`.
+A function can also be used. See :doc:`usage`. To choose the operators for a permutation, see :ref:`permutation-operators-label`.
 
 Mutation
 ========
@@ -242,6 +254,10 @@ Mutation
       - ``inversion``
       - Permutation
       -
+    * - ``AutoMutation``
+      - ``auto``
+      - Permutation
+      - **operators**: names of the mutations that can be used, by default the other three for permutations
 
 All of them have two more parameters:
 
