@@ -1197,8 +1197,8 @@ class Population:
             p1, p2, p3 = self._select_parents(n=3)
 
             # This are parameters for the randomness of the gaussian distribution used in the crossover.
-            sigma_eta = 0.35 / sqrt(self._gene_length)
-            sigma_xi = 1 / 4
+            sigma_eta = self._crossover.sigma_eta / sqrt(self._gene_length)
+            sigma_xi = self._crossover.sigma_xi
 
             # We calculate the distance vector, the unit distance vector and the mean point in the primary search space
             dist_p1p2 = p2.genes - p1.genes

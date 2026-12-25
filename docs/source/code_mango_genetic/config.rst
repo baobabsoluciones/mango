@@ -192,7 +192,7 @@ Crossover
     * - ``Gaussian``
       - ``gaussian``
       - Real
-      -
+      - **sigma_xi**: spread along the line of the parents, 0.25 by default. **sigma_eta**: spread in the other directions, 0.5 by default
     * - ``OX``
       - ``ox``
       - Permutation

@@ -172,7 +172,13 @@ This is probably the most complex crossover method implemented in mango. The exp
 
 The main idea is that from two parents we calculate the line defined by them, then we calculate the minimum distance between the third parent and said line. Then the children is calculated as the midpoint in said line and then modified by all the orthonormal vectors to the distance vector to the third parent multiplied by a random value from a normal distribution with mean 0 and standard deviation :math:`\sigma_{\eta} \cdot distance`.
 
-First two values are calculated for the process, :math:`\sigma_{\eta}` and :math:`\sigma_{\xi}`. The first one fixed value of :math:`\frac{0.35}{\sqrt{n}}` being :math:`n` the number of genes, the second one gets the fixed value of :math:`\frac{1}{4}`.
+First two values are calculated for the process, :math:`\sigma_{\eta}` and :math:`\sigma_{\xi}`. The first one is the parameter ``sigma_eta`` divided by :math:`\sqrt{n}`, being :math:`n` the number of genes, and the second one is the parameter ``sigma_xi``:
+
+.. code-block:: python
+
+    crossover = Gaussian(sigma_xi=0.25, sigma_eta=0.5)
+
+These are the default values. With them, the children are on average as spread as the parents, so only the selection reduces the diversity. The original paper uses 0.35 for ``sigma_eta``, which reduces the variance around 19% in each generation even without selection, and the population can converge before finding a good solution. This is more noticeable with many genes. A slightly higher value, such as 0.6, can be better with hundreds of genes and only one optimum, but worse with many local optima.
 
 The current implementation follows these steps:
 

@@ -172,11 +172,22 @@ class Blend(Operator):
 class Gaussian(Operator):
     """
     Children with a normal distribution around two parents (UNDX).
+
+    :param sigma_xi: Standard deviation along the line between both parents, relative to
+        the distance between them
+    :type sigma_xi: float
+    :param sigma_eta: Standard deviation in the other directions, relative to the
+        distance from a third parent to that line. It is divided by the square root of
+        the number of genes. With the default values the children are as spread as the
+        parents, and with a lower one the population converges sooner
+    :type sigma_eta: float
     """
 
     encodings: ClassVar[FrozenSet[str]] = ONLY_REAL
 
     type: Literal["gaussian"] = "gaussian"
+    sigma_xi: float = Field(0.25, ge=0)
+    sigma_eta: float = Field(0.5, ge=0)
 
 
 class SBX(Operator):

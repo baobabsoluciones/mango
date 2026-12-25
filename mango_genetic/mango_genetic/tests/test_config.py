@@ -157,6 +157,8 @@ class TestGeneticConfig(TestCase):
         for operator, params in [
             (SBX, {"eta": -1}),
             (Blend, {"expansion": -0.1}),
+            (Gaussian, {"sigma_eta": -0.1}),
+            (Gaussian, {"sigma_xi": -0.1}),
             (Elitism, {"size": 0}),
             (Rank, {"pressure": 2.5}),
             (Uniform, {"rate": 1.1}),
