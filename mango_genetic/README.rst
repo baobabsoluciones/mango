@@ -31,7 +31,7 @@ Features
 - Crossover, mutation, repair and local search functions defined by the user
 
 **Several Objectives**
-- Pareto front of problems with two or more objectives, with NSGA-II
+- Pareto front of problems with two or more objectives, with NSGA-II, and its hypervolume to measure the progress
 
 **Islands**
 - Several populations that evolve in parallel and exchange individuals

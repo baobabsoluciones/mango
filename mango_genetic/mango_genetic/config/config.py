@@ -179,13 +179,18 @@ class GeneticConfig(BaseModel):
         started are not interrupted
     :type time_limit: float, optional
     :param max_stagnation: Generations in a row without improving the best solution
-        after which the algorithm stops
+        after which the algorithm stops. With several objectives, generations without
+        improving the hypervolume by at least 0.01 %
     :type max_stagnation: int, optional
     :param max_evaluations: Maximum number of solutions evaluated since the beginning
     :type max_evaluations: int, optional
     :param target_fitness: The algorithm stops when the best solution is feasible and
         its fitness is this one or better
     :type target_fitness: float, optional
+    :param reference_point: Value of each objective from which the hypervolume is
+        measured, which has to be worse than the solutions of interest. By default it is
+        calculated from the first population. Only with several objectives
+    :type reference_point: Sequence[float], optional
     :param on_generation: Function called after each generation, which receives the
         population. It can stop the algorithm with ``population.cancel()``
     :type on_generation: Callable, optional
@@ -240,6 +245,9 @@ class GeneticConfig(BaseModel):
     max_stagnation: Optional[int] = Field(None, ge=1)
     max_evaluations: Optional[int] = Field(None, ge=1)
     target_fitness: Optional[float] = Field(None, allow_inf_nan=False)
+    reference_point: Optional[
+        Tuple[Annotated[float, Field(allow_inf_nan=False)], ...]
+    ] = None
     on_generation: Optional[Callable] = None
     seed: Optional[int] = Field(None, ge=0, lt=2**32)
     workers: int = Field(1, ge=1)
@@ -331,6 +339,8 @@ class GeneticConfig(BaseModel):
             self._check_only_offspring()
         if self.is_multiobjective:
             self._check_multiobjective()
+        elif self.reference_point is not None:
+            raise ValueError("reference_point can only be used with several objectives")
         return self
 
     def _check_only_offspring(self):
@@ -373,12 +383,17 @@ class GeneticConfig(BaseModel):
                 raise ValueError(
                     f"The {name} auto can not be used with several objectives"
                 )
-        for name in ("max_stagnation", "target_fitness"):
-            if getattr(self, name) is not None:
+        if self.target_fitness is not None:
+            raise ValueError(
+                "target_fitness can not be used with several objectives, as there is "
+                "not a single best solution. Use max_stagnation, max_generations, "
+                "max_evaluations or time_limit"
+            )
+        if self.reference_point is not None:
+            if len(self.reference_point) != len(self.objective):
                 raise ValueError(
-                    f"{name} can not be used with several objectives, as there is not "
-                    f"a single best solution. Use max_generations, max_evaluations or "
-                    f"time_limit"
+                    f"reference_point has {len(self.reference_point)} values, but "
+                    f"there are {len(self.objective)} objectives"
                 )
 
     @property
