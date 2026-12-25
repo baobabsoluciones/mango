@@ -130,9 +130,10 @@ class TestPermutation(TestCase):
         self.assertEqual(population.best.fitness, 0)
         for wrong in [[0] * 10, list(range(1, 11)), list(range(9))]:
             with self.subTest(solution=wrong):
-                self.assertRaises(
-                    ValueError, Population, config, distance_to_sorted, [wrong]
-                )
+                with self.assertRaises(ValueError) as context:
+                    Population(config, distance_to_sorted, [wrong])
+                if len(wrong) == 10:
+                    self.assertIn("from 0 to 9", str(context.exception))
 
     def test_invalid_combinations_are_rejected(self):
         for encoding, crossover in [

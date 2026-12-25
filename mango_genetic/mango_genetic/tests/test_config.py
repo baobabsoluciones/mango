@@ -131,6 +131,8 @@ class TestGeneticConfig(TestCase):
             {"time_limit": 0},
             {"workers": 0},
             {"seed": -1},
+            {"seed": 2**32},
+            {"max_stagnation": 0},
             {"repair": 3},
             {"generations": 10},
         ]:
@@ -138,6 +140,18 @@ class TestGeneticConfig(TestCase):
                 with self.assertRaises(ValueError) as context:
                     build(**changes)
                 self.assertIn(list(changes)[0], str(context.exception))
+
+    def test_limit_values_are_accepted(self):
+        for changes in [
+            {"population_size": 2},
+            {"offspring_size": 1},
+            {"max_generations": 0},
+            {"max_stagnation": 1},
+            {"seed": 0},
+            {"seed": 2**32 - 1},
+        ]:
+            with self.subTest(**changes):
+                build(**changes)
 
     def test_wrong_parameters_of_the_operators_are_rejected(self):
         for operator, params in [
@@ -211,6 +225,20 @@ class TestEncodings(TestCase):
                 bounds = Real(length=3, lower=lower, upper=upper).bounds
                 np.testing.assert_array_equal(bounds[0], lower)
                 np.testing.assert_array_equal(bounds[1], upper)
+
+    def test_encodings_can_not_be_changed(self):
+        encoding = Real(length=3, lower=[0, 1, 2], upper=5)
+        with self.assertRaises(ValueError):
+            encoding.length = 4
+        with self.assertRaises(ValueError):
+            encoding.bounds[0][0] = -10
+
+    def test_equality(self):
+        encoding = Real(length=3, lower=0, upper=5)
+        self.assertEqual(encoding, Real(length=3, lower=0, upper=5))
+        self.assertEqual(hash(encoding), hash(Real(length=3, lower=0, upper=5)))
+        self.assertNotEqual(encoding, Real(length=3, lower=0, upper=6))
+        self.assertNotEqual(encoding, Integer(length=3, lower=0, upper=5))
 
     def test_wrong_encodings_are_rejected(self):
         for encoding, params in [
