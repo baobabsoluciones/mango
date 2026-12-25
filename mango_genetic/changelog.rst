@@ -13,6 +13,7 @@ Added
 - ``gene_min_value`` and ``gene_max_value`` can have a different value for each gene
 - ``Problem.calculate_violation`` to define constraints without adding penalties to the fitness. The individuals have the attributes ``violation`` and ``is_feasible``
 - Several objectives with NSGA-II: ``optimization_objective`` can have one value for each objective, and the solutions are in ``Population.pareto_front``
+- ``sbx`` crossover and ``polynomial`` mutation for the ``real`` encoding, with the parameters ``sbx_eta``, ``real_mutation`` and ``polynomial_eta``
 - ``permutation`` encoding, with the crossovers ``ox`` and ``pmx`` and the mutations ``swap``, ``insertion`` and ``inversion``
 - ``avoid_duplicates`` parameter to discard the offspring with the same genes as another individual
 - ``seed`` parameter to reproduce the results without using the global random generators

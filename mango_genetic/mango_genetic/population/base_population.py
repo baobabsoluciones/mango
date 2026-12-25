@@ -111,6 +111,7 @@ class Population:
         self._crossover_type = "custom" if crossover else self.config("crossover")
         self._offspring_size = self.config("offspring_size") or self.population_size
         self._blend_expansion = self.config("blend_expansion")
+        self._sbx_eta = self.config("sbx_eta", 15.0)
         self._morphology_parents = self.config("morphology_parents")
 
         # mutation params
@@ -149,6 +150,7 @@ class Population:
             "linear",
             "flat",
             "gaussian",
+            "sbx",
         ]:
             raise ConfigurationError(
                 f"Encoding {self._encoding} not supported for crossover type {self._crossover_type}"
@@ -535,6 +537,7 @@ class Population:
         - Flat: Random values within parent range (real encoding only)
         - Blend: Extended range crossover (real encoding only)
         - Gaussian: Gaussian distribution crossover (real encoding only)
+        - SBX: Simulated binary crossover (real encoding only)
         - OX: Order crossover (permutation encoding only)
         - PMX: Partially mapped crossover (permutation encoding only)
         - Morphology: Morphological crossover (not implemented)
@@ -560,6 +563,8 @@ class Population:
             self._blend_crossover()
         elif self._crossover_type == "gaussian":
             self._gaussian_crossover()
+        elif self._crossover_type == "sbx":
+            self._sbx_crossover()
         elif self._crossover_type == "ox":
             self._ox_crossover()
         elif self._crossover_type == "pmx":
@@ -1060,6 +1065,62 @@ class Population:
             # And we add them to the population
             self._add_offspring(offspring_1, p1, p2)
             self._add_offspring(offspring_2, p1, p2)
+
+    def _sbx_crossover(self):
+        """
+        Perform simulated binary crossover (SBX) as proposed by Deb and Agrawal (1995).
+
+        Creates two offspring. Each gene is crossed with a probability of 0.5, and the
+        rest are copied from the parents. The values of a crossed gene are at the same
+        distance from both parents on average, and the higher sbx_eta is, the closer
+        they are to them. The distribution takes the bounds into account.
+
+        Note: This method is only applicable for real-valued encoding.
+        """
+        min_bound = self.config("gene_min_value")
+        max_bound = self.config("gene_max_value")
+
+        while len(self.offspring) < self._offspring_size:
+            p1, p2 = self._select_parents()
+            random = self._random.numpy.random_sample((3, self._gene_length))
+
+            low = np.minimum(p1.genes, p2.genes)
+            high = np.maximum(p1.genes, p2.genes)
+            distance = high - low
+            crossed = (random[0] < 0.5) & (distance > 1e-14)
+            safe_distance = np.where(crossed, distance, 1)
+
+            spread_low = self._get_sbx_spread(
+                random[1], (low - min_bound) / safe_distance
+            )
+            spread_high = self._get_sbx_spread(
+                random[1], (max_bound - high) / safe_distance
+            )
+            child_low = (low + high - spread_low * distance) / 2
+            child_high = (low + high + spread_high * distance) / 2
+
+            exchanged = random[2] < 0.5
+            offspring_1 = np.where(exchanged, child_high, child_low)
+            offspring_2 = np.where(exchanged, child_low, child_high)
+
+            self._add_offspring(np.where(crossed, offspring_1, p1.genes), p1, p2)
+            self._add_offspring(np.where(crossed, offspring_2, p2.genes), p1, p2)
+
+    def _get_sbx_spread(self, draw: np.ndarray, margin: np.ndarray) -> np.ndarray:
+        """
+        Get the distance between the children of SBX, relative to that of the parents.
+
+        :param draw: Random numbers between 0 and 1
+        :type draw: numpy.ndarray
+        :param margin: Distance from the closest parent to the bound, relative to the
+            distance between the parents
+        :type margin: numpy.ndarray
+        :return: Spread of each gene
+        :rtype: numpy.ndarray
+        """
+        power = self._sbx_eta + 1
+        scaled = draw * (2 - (1 + 2 * margin) ** -power)
+        return np.where(scaled <= 1, scaled, 1 / (2 - scaled)) ** (1 / power)
 
     def _ox_crossover(self):
         """

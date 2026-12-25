@@ -16,7 +16,7 @@ In this section we have the main controls of the genetic algorithm:
 - **max_generations**: The maximum number of generations that will be used in the GA. It has to be an integer value and it defaults to 500.
 - **optimization_objective**: The objective of the optimization. It can be `max` or `min`. It has to be a string and can only be either `max` or `min`. If there are several objectives, it has one value for each of them, separated by spaces, such as `min max`. See :doc:`usage` for more information.
 - **selection**: The selection method that will be used in the GA. It can be any of the following values: `random`, `elitism`, `rank`, `order`, `roulette` or `tournament`.
-- **crossover**: The crossover method that will be used in the GA.It can be any of the following values: `one-split`, `two-split`, `mask`, `linear`, `flat`, `blend` or `gaussian`. With the `permutation` encoding it has to be `ox` or `pmx`.
+- **crossover**: The crossover method that will be used in the GA.It can be any of the following values: `one-split`, `two-split`, `mask`, `linear`, `flat`, `blend`, `gaussian` or `sbx`. With the `permutation` encoding it has to be `ox` or `pmx`.
 - **replacement**: The replacement method that will be used in the GA. It can be any of the following values: `random`, `only-offspring`, `elitist` or `elitist-stochastic`.
 - **mutation_control**: The mutation control method that will be used in the GA. It can be `static`, `gene-based`, `population-based` or `adaptative`.
 - **mutation_base_rate**: The base mutation rate that will be used in the GA. It can be any float number between 0 and 1 and it defaults to 0.1.
@@ -104,6 +104,7 @@ The section for the crossover has the following parameters:
 
 - **offspring_size**: The size of the offspring that will be used in the GA. It has to be an integer value and it defaults to the population size.
 - **blend_expansion**: The blend expansion that will be used in the GA. It has to be a float value and defaults to 0.1.
+- **sbx_eta**: How similar the children of the `sbx` crossover are to their parents. It has to be a float value of 0 or more and defaults to 15. The higher it is, the more similar they are.
 
 An example of the `.yml` file can be seen following:
 
@@ -120,6 +121,8 @@ The section for the mutation has the following parameters:
 
 - **generation_adaptative**: The generation adaptative that will be used in the GA. It has to be an integer value and it defaults to 10.
 - **permutation_mutation**: How the genes are mutated with the `permutation` encoding. It can be `swap`, `insertion` or `inversion` and it defaults to `inversion`.
+- **real_mutation**: How the genes are mutated with the `real` encoding. It can be `uniform`, to get any value between the bounds, or `polynomial`, to get a value close to the current one. It defaults to `uniform`.
+- **polynomial_eta**: How close the new value is with the `polynomial` mutation. It has to be a float value of 0 or more and defaults to 20. The higher it is, the closer it is.
 
 An example of the `.yml` file can be seen following:
 

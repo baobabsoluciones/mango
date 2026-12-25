@@ -190,6 +190,25 @@ The current implementation follows these steps:
 
 This crossover process is implemented in the method: :meth:`gaussian_crossover<mango_genetic.population.Population._gaussian_crossover>`.
 
+.. _sbx-label:
+
+Simulated binary crossover (SBX)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+This crossover was proposed by Deb and Agrawal :cite:p:`deb1995simulated`. In this crossover two children are created from two parents. Each gene is crossed with a probability of 0.5, and otherwise it is copied from the parents. The two values of a crossed gene are placed around the parents:
+
+.. math::
+    \text{child} = \frac{\text{parent}_1 + \text{parent}_2 \pm \beta \cdot |\text{parent}_1 - \text{parent}_2|}{2}
+
+Where :math:`\beta` is a random value close to 1, so the children are usually close to one of the parents. The parameter :attr:`sbx_eta` controls how close: with a high value the search is more local. The distribution of :math:`\beta` depends on the bounds, so the children never exceed them.
+
+It is usually combined with the ``polynomial`` mutation, as in NSGA-II.
+
+.. warning::
+    This crossover can only be used with real encoding.
+
+This crossover process is implemented in the method: :meth:`sbx_crossover<mango_genetic.population.Population._sbx_crossover>`.
+
 .. _ox-label:
 
 Order crossover (OX)

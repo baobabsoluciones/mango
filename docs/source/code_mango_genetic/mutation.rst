@@ -53,6 +53,14 @@ The parameter :attr:`generation_adaptative` controls after how many generations 
 
 That way we can control how the exploration and exploitation is done in the search space.
 
+Mutation of real genes
+======================
+
+With the `real` encoding, the parameter :attr:`real_mutation` controls the new value of a mutated gene:
+
+- `uniform`: any value between the bounds. It explores more, but it hardly ever refines a good solution.
+- `polynomial`: a value close to the current one, with the distribution used in NSGA-II :cite:p:`deb2002fast`. The parameter :attr:`polynomial_eta` controls how close.
+
 Custom mutation
 ===============
 
