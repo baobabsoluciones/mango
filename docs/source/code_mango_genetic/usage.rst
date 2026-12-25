@@ -119,6 +119,42 @@ There are some things to take into account when using these functions:
 - The functions receive copies of the genes, so they can modify them, but they always have to return the result.
 - The result has to be valid for the encoding: with the right number of genes, without decimals if the encoding is not ``real``, and a permutation if it is ``permutation``. If not, a ``ValueError`` is raised. The values out of the bounds are moved to the closest bound.
 
+Local search
+============
+
+Genetic algorithms are good at finding promising areas, but slow at refining a solution. If there is a way to improve a solution with small changes, it can be given in the argument ``local_search``. It receives the genes of one individual and returns the improved ones.
+
+For example, in a route we can reverse parts of it while the distance gets shorter (2-opt):
+
+.. code-block:: python
+
+    def two_opt(genes):
+        size = len(genes)
+        improved = True
+        while improved:
+            improved = False
+            for i in range(size - 1):
+                for j in range(i + 2, size - (i == 0)):
+                    a, b = genes[i], genes[i + 1]
+                    c, d = genes[j], genes[(j + 1) % size]
+                    change = distances[a, c] + distances[b, d]
+                    change -= distances[a, b] + distances[c, d]
+                    if change < -1e-9:
+                        genes[i + 1 : j + 1] = genes[i + 1 : j + 1][::-1].copy()
+                        improved = True
+        return genes
+
+    population = Population(config, route_length, local_search=two_opt)
+    population.run()
+
+It is applied to the best individuals of the first population and to the best children of each generation. The parameters ``local_search_size`` and ``local_search_interval`` control how many and how often. The new genes are only used if their fitness is better, and they are inherited by the children of the individual.
+
+There are some things to take into account when using a local search:
+
+- It is usually the slowest part, so start with few individuals. With the parameter ``workers`` the individuals are improved in several processes, with the same requirements as the evaluation.
+- Different individuals can end up in the same solution, so it is recommended to set ``avoid_duplicates`` to ``true``.
+- If there is a ``repair`` function, it is also applied to the result.
+
 Faster evaluation
 =================
 

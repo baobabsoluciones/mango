@@ -1,5 +1,5 @@
 from concurrent.futures import ProcessPoolExecutor
-from typing import Callable, List, Union
+from typing import Callable, List, Optional, Union
 
 import numpy as np
 
@@ -8,6 +8,7 @@ from mango_genetic.problem import Problem
 CHUNKS_PER_WORKER = 4
 
 _worker_evaluator = None
+_worker_local_search = None
 
 
 def evaluate(evaluator: Union[Callable, Problem], genes: List[np.ndarray]) -> list:
@@ -38,15 +39,20 @@ def evaluate(evaluator: Union[Callable, Problem], genes: List[np.ndarray]) -> li
     return fitness.tolist()
 
 
-def _start_worker(evaluator: Union[Callable, Problem]):
+def _start_worker(
+    evaluator: Union[Callable, Problem], local_search: Optional[Callable]
+):
     """
-    Store the evaluator in a worker process, so it is only sent once.
+    Store the functions in a worker process, so they are only sent once.
 
     :param evaluator: Function or Problem that calculates the fitness
     :type evaluator: Union[Callable, Problem]
+    :param local_search: Function that improves a solution
+    :type local_search: Callable, optional
     """
-    global _worker_evaluator
+    global _worker_evaluator, _worker_local_search
     _worker_evaluator = evaluator
+    _worker_local_search = local_search
 
 
 def _evaluate_in_worker(genes: List[np.ndarray]) -> list:
@@ -61,9 +67,21 @@ def _evaluate_in_worker(genes: List[np.ndarray]) -> list:
     return evaluate(_worker_evaluator, genes)
 
 
+def _improve_in_worker(genes: np.ndarray) -> np.ndarray:
+    """
+    Improve a solution with the local search of the worker.
+
+    :param genes: Genes of the solution
+    :type genes: numpy.ndarray
+    :return: Genes of the improved solution
+    :rtype: numpy.ndarray
+    """
+    return _worker_local_search(genes)
+
+
 class FitnessEvaluator:
     """
-    Calculates the fitness of several solutions, optionally in several processes.
+    Evaluates and improves several solutions, optionally in several processes.
 
     It has to be used as a context manager, so the processes are closed at the end.
 
@@ -71,11 +89,20 @@ class FitnessEvaluator:
     :type evaluator: Union[Callable, Problem]
     :param workers: Number of processes. With 1 the current process is used
     :type workers: int
+    :param local_search: Function that receives the genes of a solution and returns the
+        genes of a better one. It is only needed to use improve
+    :type local_search: Callable, optional
     """
 
-    def __init__(self, evaluator: Union[Callable, Problem], workers: int = 1):
+    def __init__(
+        self,
+        evaluator: Union[Callable, Problem],
+        workers: int = 1,
+        local_search: Optional[Callable] = None,
+    ):
         self._evaluator = evaluator
         self._workers = workers
+        self._local_search = local_search
         self._executor = None
 
     def __enter__(self):
@@ -83,7 +110,7 @@ class FitnessEvaluator:
             self._executor = ProcessPoolExecutor(
                 max_workers=self._workers,
                 initializer=_start_worker,
-                initargs=(self._evaluator,),
+                initargs=(self._evaluator, self._local_search),
             )
         return self
 
@@ -113,3 +140,16 @@ class FitnessEvaluator:
             for chunk in self._executor.map(_evaluate_in_worker, chunks)
             for fitness in chunk
         ]
+
+    def improve(self, genes: List[np.ndarray]) -> list:
+        """
+        Improve several solutions with the local search.
+
+        :param genes: Genes of each solution
+        :type genes: List[numpy.ndarray]
+        :return: Genes of the improved solutions, in the same order
+        :rtype: list
+        """
+        if self._executor is None:
+            return [self._local_search(solution.copy()) for solution in genes]
+        return list(self._executor.map(_improve_in_worker, genes))

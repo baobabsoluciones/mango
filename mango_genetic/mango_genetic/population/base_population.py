@@ -40,6 +40,10 @@ class Population:
     :param repair: Function that receives the genes of an individual and returns valid
         ones. It is applied to every solution before calculating its fitness
     :type repair: Callable, optional
+    :param local_search: Function that receives the genes of an individual and returns
+        the genes of a similar one with better fitness. It is applied to the best new
+        individuals of each generation, and its result is only used if it is better
+    :type local_search: Callable, optional
 
     The random generator has the methods of ``numpy.random``. If the functions only use
     that one, the results can be reproduced with a seed.
@@ -57,6 +61,7 @@ class Population:
         crossover: Optional[Callable] = None,
         mutation: Optional[Callable] = None,
         repair: Optional[Callable] = None,
+        local_search: Optional[Callable] = None,
     ):
         # General configuration
         self.config = config
@@ -119,6 +124,11 @@ class Population:
             self._mutation_rate = 1 / (
                 pow(self.population_size, 0.9318) * pow(self._gene_length, 0.4535)
             )
+
+        # local search params
+        self._local_search = local_search
+        self._local_search_size = self.config("local_search_size", 1)
+        self._local_search_interval = self.config("local_search_interval", 1)
 
         # replacement params
         self._replacement_type = self.config("replacement")
@@ -246,7 +256,9 @@ class Population:
         If the configuration has more than one worker, the processes that calculate
         the fitness are open during the whole run.
         """
-        with FitnessEvaluator(self.evaluator, self._workers) as fitness_evaluator:
+        with FitnessEvaluator(
+            self.evaluator, self._workers, self._local_search
+        ) as fitness_evaluator:
             self._fitness_evaluator = fitness_evaluator
             try:
                 self._evolve()
@@ -266,6 +278,7 @@ class Population:
             self._repair(self.population)
         if self.best is None:
             self.update_population()
+            self._improve(self.population)
             self.update_best()
             self._coefficient_variation = self._calculate_coefficient_variation()
 
@@ -285,6 +298,8 @@ class Population:
             self.mutate()
             self._repair(self.offspring)
             self.update_population()
+            if self.generation % self._local_search_interval == 0:
+                self._improve(self.offspring)
             previous_best = self.best
             self.update_best()
             if self.best is previous_best:
@@ -563,15 +578,8 @@ class Population:
         else:
             current_best = min(candidates, key=lambda x: x.fitness)
 
-        if self.best is None:
+        if self.best is None or self._is_better(current_best, self.best):
             self.best = current_best
-        else:
-            if self._optimization_objective == "max":
-                if current_best.fitness > self.best.fitness:
-                    self.best = current_best
-            else:
-                if current_best.fitness < self.best.fitness:
-                    self.best = current_best
 
     def stop(self):
         """
@@ -1270,6 +1278,47 @@ class Population:
             ind.fitness = fitness
 
     # -------------------
+    # Local search
+    # -------------------
+    def _improve(self, individuals: np.ndarray):
+        """
+        Improve the best individuals with the local search, if there is one.
+
+        The new genes replace the ones of the individual only if their fitness is
+        better, so the local search can not make an individual worse.
+
+        :param individuals: Array of evaluated individuals
+        :type individuals: numpy.ndarray
+        :raises ValueError: If the local search returns genes that are not valid for
+            the encoding
+        """
+        if self._local_search is None:
+            return
+
+        best_first = self._best_first(individuals)
+        selected = individuals[best_first[: self._local_search_size]]
+        evaluator = self._fitness_evaluator or FitnessEvaluator(
+            self.evaluator, local_search=self._local_search
+        )
+        improved = [
+            Individual(
+                genes=self._check_genes("The result of the local search", genes),
+                idx=ind.idx,
+                config=self.config,
+            )
+            for ind, genes in zip(
+                selected, evaluator.improve([ind.genes for ind in selected])
+            )
+        ]
+        self._repair(improved)
+        self._update_fitness(improved)
+
+        for ind, candidate in zip(selected, improved):
+            if self._is_better(candidate, ind):
+                ind.genes = candidate.genes
+                ind.fitness = candidate.fitness
+
+    # -------------------
     # Replacement
     # -------------------
     def _discard_duplicates(self):
@@ -1354,6 +1403,21 @@ class Population:
     # -------------------
     # Fitness functions
     # -------------------
+    def _is_better(self, individual: Individual, other: Individual) -> bool:
+        """
+        Check if an individual is strictly better than another one.
+
+        :param individual: Evaluated individual
+        :type individual: Individual
+        :param other: Evaluated individual to compare with
+        :type other: Individual
+        :return: True if the first one is better
+        :rtype: bool
+        """
+        if self._optimization_objective == "max":
+            return individual.fitness > other.fitness
+        return individual.fitness < other.fitness
+
     def _best_first(self, population: np.ndarray) -> np.ndarray:
         """
         Get the positions that sort a population from best to worst individual.

@@ -27,6 +27,7 @@ class GeneticBaseConfig(BaseConfig):
     - selection: Selection method specific parameters
     - crossover: Crossover operation parameters
     - mutation: Mutation strategy parameters
+    - local_search: When the local search is applied, and to how many individuals
 
     :param filename: Path to the configuration file
     :type filename: str
@@ -88,6 +89,12 @@ class GeneticBaseConfig(BaseConfig):
                 default="inversion",
                 validate=PERMUTATION_MUTATION_METHODS,
                 required=False,
+            ),
+        ],
+        "local_search": [
+            ConfigParameter("local_search_size", int, 1, required=False, min_value=1),
+            ConfigParameter(
+                "local_search_interval", int, 1, required=False, min_value=1
             ),
         ],
     }

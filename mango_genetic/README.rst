@@ -27,7 +27,7 @@ Features
 - Configurable mutation rates with static, adaptive, gene-based, and population-based approaches
 
 **Custom Operators**
-- Crossover, mutation and repair functions defined by the user
+- Crossover, mutation, repair and local search functions defined by the user
 
 **Replacement Strategies**
 - Different replacement methods including elitist, stochastic elitist, random, and offspring-only
