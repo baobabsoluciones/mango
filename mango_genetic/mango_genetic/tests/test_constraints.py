@@ -186,13 +186,6 @@ class TestConstraints(TestCase):
                     self.assertTrue(population.best.is_feasible)
                     self.assertGreater(population.best.fitness, 0)
 
-    def test_same_fitness_with_different_violation_is_diverse(self):
-        population = build_population([3] * 10)
-        self.assertTrue(population.stop())
-        population = build_population([3] * 10)
-        set_violations(population.population, range(10))
-        self.assertFalse(population.stop())
-
     def test_local_search_can_make_a_solution_feasible(self):
         def remove_heaviest(genes):
             while genes @ WEIGHTS > CAPACITY:

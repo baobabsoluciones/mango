@@ -135,8 +135,12 @@ class GeneticConfig(BaseModel):
         default
     :type offspring_size: int, optional
     :param avoid_duplicates: If the children with the same genes as another individual
-        are discarded
+        are discarded. It is true by default, except with the replacement
+        ``only-offspring``
     :type avoid_duplicates: bool
+    :param cache_size: Number of solutions whose fitness is remembered, to not evaluate
+        them again. Use 0 if the fitness is random
+    :type cache_size: int
     :param repair: Function that receives the genes of an individual and returns valid
         ones. It is applied to every solution before calculating its fitness
     :type repair: Callable, optional
@@ -145,7 +149,8 @@ class GeneticConfig(BaseModel):
     :type local_search: Union[LocalSearch, Callable], optional
     :param max_generations: Maximum number of generations
     :type max_generations: int
-    :param time_limit: Maximum time of each run, in seconds
+    :param time_limit: Maximum time of each run, in seconds. The evaluations that have
+        started are not interrupted
     :type time_limit: float, optional
     :param max_stagnation: Generations in a row without improving the best solution
         after which the algorithm stops
@@ -187,7 +192,8 @@ class GeneticConfig(BaseModel):
     ] = "elitist"
     population_size: int = Field(100, ge=2)
     offspring_size: Optional[int] = Field(None, ge=1)
-    avoid_duplicates: bool = False
+    avoid_duplicates: bool = True
+    cache_size: int = Field(10_000, ge=0)
     repair: Optional[Callable] = None
     local_search: Annotated[
         Optional[LocalSearch],
@@ -236,10 +242,15 @@ class GeneticConfig(BaseModel):
 
         :param values: Parameters given by the user
         :type values: Any
-        :return: The parameters with the default mutation of the encoding
+        :return: The parameters with the default mutation of the encoding, and the
+            default value of avoid_duplicates for the replacement
         :rtype: Any
         """
-        if not isinstance(values, dict) or values.get("mutation") is not None:
+        if not isinstance(values, dict):
+            return values
+        if values.get("replacement") == "only-offspring":
+            values = {"avoid_duplicates": False, **values}
+        if values.get("mutation") is not None:
             return values
         encoding = values.get("encoding")
         name = (

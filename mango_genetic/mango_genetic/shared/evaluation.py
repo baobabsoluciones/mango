@@ -1,4 +1,7 @@
 from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeoutError
+from functools import partial
+from time import monotonic
 from typing import Callable, List, Optional, Union
 
 import numpy as np
@@ -155,38 +158,115 @@ class FitnessEvaluator:
             self._executor.shutdown(cancel_futures=True)
             self._executor = None
 
-    def __call__(self, genes: List[np.ndarray]) -> list:
+    def __call__(
+        self, genes: List[np.ndarray], deadline: Optional[float] = None
+    ) -> list:
         """
         Calculate the fitness and the violation of several solutions.
 
+        With a deadline, no evaluation starts after it, except the first one. The ones
+        that have already started are not interrupted, and all the solutions of a batch
+        method are one evaluation.
+
         :param genes: Genes of each solution
         :type genes: List[numpy.ndarray]
+        :param deadline: Time of the monotonic clock, in seconds
+        :type deadline: float, optional
         :return: Tuple with the fitness and the violation of each solution, in the same
-            order
+            order, or None if it was not evaluated because of the deadline
         :rtype: list
         """
         if len(genes) == 0:
             return []
-        if self._executor is None:
-            return evaluate(self._evaluator, genes)
 
-        size = -(-len(genes) // (self._workers * CHUNKS_PER_WORKER))
+        if self._executor is not None:
+            size = -(-len(genes) // (self._workers * CHUNKS_PER_WORKER))
+        elif deadline is None or self._is_batch():
+            size = len(genes)
+        else:
+            size = 1
         chunks = [genes[i : i + size] for i in range(0, len(genes), size)]
+
+        if self._executor is None:
+            function = partial(evaluate, self._evaluator)
+        else:
+            function = _evaluate_in_worker
+        results = self._map(function, chunks, deadline)
         return [
             result
-            for chunk in self._executor.map(_evaluate_in_worker, chunks)
-            for result in chunk
+            for chunk, values in zip(chunks, results)
+            for result in (values or [None] * len(chunk))
         ]
 
-    def improve(self, genes: List[np.ndarray]) -> list:
+    def _is_batch(self) -> bool:
+        """
+        Check if the evaluator calculates the fitness of all the solutions in one call.
+
+        :return: True if it is a Problem with the batch method
+        :rtype: bool
+        """
+        return isinstance(self._evaluator, Problem) and (
+            self._evaluator.has_batch_fitness()
+        )
+
+    def _map(self, function: Callable, items: list, deadline: Optional[float]) -> list:
+        """
+        Apply a function to several items, in the processes if there are any.
+
+        :param function: Function that receives an item
+        :type function: Callable
+        :param items: Items, at least one
+        :type items: list
+        :param deadline: Time of the monotonic clock after which no item is started,
+            except the first one
+        :type deadline: float, optional
+        :return: Result of each item, None if it was not started
+        :rtype: list
+        """
+        if self._executor is None:
+            results = [function(items[0])]
+            for item in items[1:]:
+                if deadline is not None and monotonic() >= deadline:
+                    break
+                results.append(function(item))
+            return results + [None] * (len(items) - len(results))
+
+        futures = [self._executor.submit(function, item) for item in items]
+        results = [futures[0].result()]
+        for future in futures[1:]:
+            timeout = None if deadline is None else max(0.0, deadline - monotonic())
+            try:
+                results.append(future.result(timeout))
+            except FutureTimeoutError:
+                if not future.done():
+                    break
+                results.append(future.result())
+        pending = futures[len(results) :]
+        cancelled = [future.cancel() for future in reversed(pending)][::-1]
+        return results + [
+            None if is_cancelled else future.result()
+            for future, is_cancelled in zip(pending, cancelled)
+        ]
+
+    def improve(
+        self, genes: List[np.ndarray], deadline: Optional[float] = None
+    ) -> list:
         """
         Improve several solutions with the local search.
 
         :param genes: Genes of each solution
         :type genes: List[numpy.ndarray]
-        :return: Genes of the improved solutions, in the same order
+        :param deadline: Time of the monotonic clock after which no solution is
+            improved, except the first one
+        :type deadline: float, optional
+        :return: Genes of the improved solutions, in the same order, or None if they
+            were not improved because of the deadline
         :rtype: list
         """
+        if len(genes) == 0:
+            return []
         if self._executor is None:
-            return [self._local_search(solution.copy()) for solution in genes]
-        return list(self._executor.map(_improve_in_worker, genes))
+            return self._map(
+                lambda solution: self._local_search(solution.copy()), genes, deadline
+            )
+        return self._map(_improve_in_worker, genes, deadline)

@@ -78,7 +78,8 @@ class TestGeneticConfig(TestCase):
             "population_size": 100,
             "number_of_children": 100,
             "max_generations": 500,
-            "avoid_duplicates": False,
+            "avoid_duplicates": True,
+            "cache_size": 10_000,
             "workers": 1,
             "seed": None,
             "local_search": None,
@@ -86,6 +87,22 @@ class TestGeneticConfig(TestCase):
         }.items():
             with self.subTest(parameter=name):
                 self.assertEqual(getattr(config, name), expected)
+
+    def test_duplicates_are_only_allowed_by_default_with_only_offspring(self):
+        for replacement, expected in [
+            ("elitist", True),
+            ("elitist-stochastic", True),
+            ("random", True),
+            ("only-offspring", False),
+        ]:
+            with self.subTest(replacement=replacement):
+                config = build(replacement=replacement)
+                self.assertEqual(config.avoid_duplicates, expected)
+                self.assertFalse(
+                    build(
+                        replacement=replacement, avoid_duplicates=False
+                    ).avoid_duplicates
+                )
 
     def test_default_mutation_depends_on_the_encoding(self):
         for encoding, crossover, expected in [

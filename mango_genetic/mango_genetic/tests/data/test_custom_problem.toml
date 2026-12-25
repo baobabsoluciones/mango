@@ -1,3 +1,4 @@
+avoid_duplicates = false
 objective = "min"
 population_size = 100
 max_generations = 1000

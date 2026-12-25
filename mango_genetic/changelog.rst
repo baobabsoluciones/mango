@@ -20,7 +20,8 @@ Added
 - ``sigma_xi`` and ``sigma_eta`` parameters of the ``gaussian`` crossover
 - ``Islands``, to evolve several populations in parallel that exchange their best individuals
 - ``permutation`` encoding, with the crossovers ``ox`` and ``pmx`` and the mutations ``swap``, ``insertion`` and ``inversion``
-- ``avoid_duplicates`` parameter to discard the offspring with the same genes as another individual
+- ``avoid_duplicates`` parameter to discard the offspring with the same genes as another individual. It is true by default, except with the ``only-offspring`` replacement
+- ``cache_size`` parameter. The fitness of the last solutions is remembered, to not evaluate the same one twice
 - ``seed`` parameter to reproduce the results without using the global random generators
 - ``time_limit`` and ``max_stagnation`` stop conditions
 - ``stop_reason`` attribute with the condition that stopped the algorithm
@@ -30,6 +31,7 @@ Added
 
 Fixed
 -----
+- The algorithm stopped because of the lack of diversity when the individuals had the same fitness, even if their genes were different. Now the genes are compared
 - ``elitist`` replacement kept the wrong individuals when maximizing
 - ``rank`` selection favoured the worst individuals; ``order`` and ``elitism`` selection used wrong positions when the population was not sorted
 - ``tournament`` selection could never choose an individual with a fitness of exactly 0
@@ -45,6 +47,7 @@ Fixed
 
 Changed
 -------
+- With the default configuration the individuals are always different, so the algorithm rarely stops because of the lack of diversity. The results are better with discrete genes, but it can run for more generations: use ``max_stagnation`` or ``time_limit`` to stop before
 - **Breaking**: ``GeneticConfig`` replaces ``GeneticBaseConfig``, and some parameters have a new name. The documentation of the configuration has a table with the old and new ones
 - ``run`` and ``continue_running`` no longer raise ``GeneticDiversity`` when the population converges: they finish and set ``stop_reason`` to ``diversity``
 - Parameters with an invalid value, or that can not be used together, raise a ``ValueError`` when the configuration is created
