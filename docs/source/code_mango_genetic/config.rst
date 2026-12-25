@@ -120,6 +120,12 @@ Encoding
     * - ``Permutation``
       - ``permutation``
       - **length**. The genes are always the values from 0 to **length** - 1
+    * - ``Categorical``
+      - ``categorical``
+      - **length** and **options**. Each gene is the position of one of the options, which do not have any order
+    * - ``Mixed``
+      - ``mixed``
+      - **parts**: the name and the encoding of each part, to have genes of different types. See :doc:`usage`
 
 The bounds are one number for all the genes, or a sequence with one value for each of them. To fix a gene, use the same lower and upper bound:
 
@@ -179,19 +185,19 @@ Crossover
       -
     * - ``Blend``
       - ``blend``
-      - Real
+      - Real and mixed
       - **expansion**: 0.1 by default
     * - ``SBX``
       - ``sbx``
-      - Real
+      - Real and mixed
       - **eta**: how similar the children are to their parents, 15 by default
     * - ``Linear``
       - ``linear``
-      - Real
+      - Real and mixed
       -
     * - ``Flat``
       - ``flat``
-      - Real
+      - Real and mixed
       -
     * - ``Gaussian``
       - ``gaussian``
@@ -232,11 +238,11 @@ Mutation
       - Parameters
     * - ``Uniform``
       - ``uniform``
-      - Real and integer
+      - Real, integer, categorical and mixed
       -
     * - ``Polynomial``
       - ``polynomial``
-      - Real
+      - Real and mixed
       - **eta**: how close the new value is to the current one, 20 by default
     * - ``Flip``
       - ``flip``

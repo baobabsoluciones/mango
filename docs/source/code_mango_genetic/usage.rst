@@ -266,6 +266,54 @@ There are some things to take into account when using constraints:
 - If there is a simple way to make a solution valid, a ``repair`` function is an alternative, as all the solutions are then feasible.
 - To calculate the violation of all the solutions at once, implement :meth:`calculate_violation_batch<mango_genetic.problem.Problem.calculate_violation_batch>`.
 
+Options and genes of different types
+====================================
+
+If a decision is one of several options without any order, use the encoding ``Categorical``. The genes are the positions of the options, and the method ``decode`` of the encoding converts them to the options:
+
+.. code-block:: python
+
+    encoding = Categorical(length=10, options=["car", "train", "plane"])
+
+    def cost(genes):
+        return sum(prices[transport] for transport in encoding.decode(genes))
+
+If there are decisions of different types, use ``Mixed`` with the name and the encoding of each part. Then ``decode`` returns a dictionary with the values of each part:
+
+.. code-block:: python
+
+    encoding = Mixed(
+        parts={
+            "price": Real(length=3, lower=0, upper=10),
+            "units": Integer(length=3, lower=0, upper=100),
+            "shop": Categorical(length=1, options=["Madrid", "Paris"]),
+            "is_open": Binary(length=5),
+        }
+    )
+
+    def profit(genes):
+        values = encoding.decode(genes)
+        return simulate(values["price"], values["units"], values["shop"][0], values["is_open"])
+
+    config = GeneticConfig(
+        objective="max",
+        encoding=encoding,
+        crossover="sbx",
+        mutation=Polynomial(rate=0.5),
+    )
+    population = Population(config, profit)
+    population.run()
+    print(encoding.decode(population.best.genes))
+
+Each gene is changed depending on its type. The crossovers ``sbx``, ``blend``, ``flat`` and ``linear`` are applied to the real genes, and the others are copied from one of the parents. In the same way, the ``polynomial`` mutation is applied to the real genes, and the others get any other value.
+
+There are some things to take into account when using these encodings:
+
+- The method ``encode`` is the opposite of ``decode``. It is useful to create the ``initial_solutions``.
+- ``decode`` also works with a matrix with one solution in each row, to use it in :meth:`calculate_fitness_batch<mango_genetic.problem.Problem.calculate_fitness_batch>`.
+- The functions of the user, such as ``repair``, receive the genes and not the decoded values. In a mixed encoding they are all in one array of real numbers, although only the genes of the real parts can have decimals.
+- A permutation can not be a part of a mixed encoding.
+
 Custom operators
 ================
 

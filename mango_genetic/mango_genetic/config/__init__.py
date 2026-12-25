@@ -1,5 +1,5 @@
 from .config import GeneticConfig
-from .encodings import Binary, Integer, Permutation, Real
+from .encodings import Binary, Categorical, Integer, Mixed, Permutation, Real
 from .operators import (
     OX,
     PMX,

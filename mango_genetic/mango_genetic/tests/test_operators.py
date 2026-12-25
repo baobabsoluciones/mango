@@ -504,8 +504,8 @@ class TestMutation(SeededTestCase):
                 if encoding != "real":
                     np.testing.assert_array_equal(genes, np.round(genes))
 
-    def test_categorical_encoding_is_rejected(self):
-        self.assertRaises(ValueError, build_config, encoding="categorical")
+    def test_unknown_encoding_is_rejected(self):
+        self.assertRaises(ValueError, build_config, encoding="other")
 
     def test_adaptive_rate_follows_the_diversity(self):
         diverse, uniform = np.arange(-9, 11), np.linspace(0.4, 0.6, 20)

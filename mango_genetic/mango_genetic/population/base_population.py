@@ -1,3 +1,4 @@
+import json
 import logging
 from collections import Counter
 from itertools import repeat
@@ -19,6 +20,8 @@ from mango_genetic.shared.pareto import get_crowding_distance, get_fronts
 from mango_genetic.shared.random_source import RandomSource
 
 log = logging.getLogger(__name__)
+
+REAL_CROSSOVERS = frozenset(["linear", "flat", "blend", "sbx"])
 
 
 class Population:
@@ -628,7 +631,7 @@ class Population:
         """
         saved = state["compatibility"]
         for name, value in self._get_compatibility().items():
-            if value != saved[name]:
+            if json.dumps(value) != json.dumps(saved[name]):
                 raise ValueError(
                     f"The backup can not be used with this configuration, because its "
                     f"{name} is {saved[name]} instead of {value}"
@@ -877,12 +880,15 @@ class Population:
                     f"{name} is not a permutation of the values from 0 to "
                     f"{self._gene_length - 1}"
                 )
-        elif np.any(genes != np.round(genes)):
+        has_decimals = genes != np.round(genes)
+        if self._encoding == "mixed":
+            has_decimals &= ~self.config.encoding.is_real
+        if has_decimals.any():
             raise ValueError(
                 f"{name} has decimals, which are not allowed with encoding "
                 f"{self._encoding}"
             )
-        return genes.astype(int)
+        return genes if self._encoding == "mixed" else genes.astype(int)
 
     def selection(self):
         """
@@ -942,6 +948,9 @@ class Population:
         - Auto: The previous four, choosing the best ones (permutation encoding only)
 
         If the crossover of the configuration is a function, it is used instead.
+
+        With the mixed encoding, the crossovers for real genes are only applied to them.
+        The other genes are copied from one of the two parents, chosen at random.
         """
         self.offspring = list(self.offspring)
 
@@ -975,6 +984,9 @@ class Population:
             self._auto_crossover()
         else:
             raise NotImplementedError("Crossover method not implemented")
+
+        if self._encoding == "mixed" and self._crossover.type in REAL_CROSSOVERS:
+            self._inherit_discrete_genes()
 
         self.offspring = np.array(self.offspring, dtype=Individual)
 
@@ -1528,6 +1540,17 @@ class Population:
         power = self._crossover.eta + 1
         scaled = draw * (2 - (1 + 2 * margin) ** -power)
         return np.where(scaled <= 1, scaled, 1 / (2 - scaled)) ** (1 / power)
+
+    def _inherit_discrete_genes(self):
+        """
+        Copy the genes that are not real from one of the parents of each child.
+        """
+        is_real = self.config.encoding.is_real
+        for ind in self.offspring:
+            first, second = ind.parents
+            is_first = self._random.numpy.random_sample(self._gene_length) < 0.5
+            inherited = np.where(is_first, first.genes, second.genes)
+            ind.genes = np.where(is_real, ind.genes, inherited)
 
     def _ox_crossover(self):
         """
