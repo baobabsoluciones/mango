@@ -85,6 +85,40 @@ This would be done as follows:
     population = Population(config, problem)
     population.run()
 
+Custom operators
+================
+
+If the operators included in mango do not fit the problem, :class:`Population<mango_genetic.population.Population>` accepts functions to use instead. All of them are optional:
+
+- **crossover**: receives the genes of two parents and a random generator, and returns the genes of one or more children. The parameter ``crossover`` of the configuration is ignored.
+- **mutation**: receives the genes of one individual and a random generator, and returns the new genes. It is called at most once for each child, with a probability equal to the mutation rate, which still depends on ``mutation_control``.
+- **repair**: receives the genes of one individual and returns valid ones. It is applied to every solution, including the ones of the first population, before calculating its fitness.
+
+For example, to choose exactly 3 of the 10 elements that are available:
+
+.. code-block:: python
+
+    def keep_three(genes):
+        chosen = np.flatnonzero(genes)
+        missing = np.flatnonzero(genes == 0)
+        genes[chosen[3:]] = 0
+        genes[missing[: max(0, 3 - len(chosen))]] = 1
+        return genes
+
+    def exchange(genes, random):
+        genes[random.choice(np.flatnonzero(genes))] = 0
+        genes[random.choice(np.flatnonzero(genes == 0))] = 1
+        return genes
+
+    population = Population(config, evaluate, mutation=exchange, repair=keep_three)
+    population.run()
+
+There are some things to take into account when using these functions:
+
+- The random generator has the methods of ``numpy.random``. If the functions use only that one, the results can be reproduced with the parameter ``seed``.
+- The functions receive copies of the genes, so they can modify them, but they always have to return the result.
+- The result has to be valid for the encoding: with the right number of genes, without decimals if the encoding is not ``real``, and a permutation if it is ``permutation``. If not, a ``ValueError`` is raised. The values out of the bounds are moved to the closest bound.
+
 Faster evaluation
 =================
 
