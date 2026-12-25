@@ -53,6 +53,11 @@ class WrongBatchKnapsack(Knapsack):
         return 0
 
 
+class MatrixKnapsack(Knapsack):
+    def calculate_violation_batch(self, x):
+        return np.zeros((len(x), 1))
+
+
 def run_knapsack(problem=None, **changes):
     config = build_config(
         **{
@@ -218,6 +223,10 @@ class TestConstraints(TestCase):
         self.assertTrue(all(ind.is_feasible for ind in population.population))
 
     def test_wrong_violations_are_rejected(self):
-        for problem in [WrongKnapsack(float("nan")), WrongBatchKnapsack()]:
+        for problem in [
+            WrongKnapsack(float("nan")),
+            WrongBatchKnapsack(),
+            MatrixKnapsack(),
+        ]:
             with self.subTest(problem=type(problem).__name__):
                 self.assertRaises(ValueError, run_knapsack, problem)
