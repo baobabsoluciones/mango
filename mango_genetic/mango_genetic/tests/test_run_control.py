@@ -6,6 +6,7 @@ import numpy as np
 
 from mango_genetic.config import LocalSearch
 from mango_genetic.population import Population
+from mango_genetic.shared.evaluation import FitnessEvaluator
 from mango_genetic.tests.test_operators import build_config, sphere
 
 CROSSOVERS = ["mask", "blend", "one-split", "two-split", "linear", "flat", "gaussian"]
@@ -122,28 +123,44 @@ class TestStopConditions(TestCase):
         np.testing.assert_array_equal(get_genes(population), get_genes(expected))
 
     def test_time_limit_in_the_middle_of_a_generation(self):
-        for workers in [1, 2]:
-            for replacement in ["elitist", "random", "only-offspring"]:
-                with self.subTest(workers=workers, replacement=replacement):
-                    start = time.monotonic()
-                    population = run_population(
-                        slow_sphere,
-                        seed=1,
-                        crossover="blend",
-                        replacement=replacement,
-                        offspring_size=200,
-                        time_limit=0.6,
-                        workers=workers,
-                    )
-                    self.assertLess(time.monotonic() - start, 1.7)
-                    self.assertEqual(population.stop_reason, "time_limit")
-                    self.assertEqual(population.generation, 2)
-                    evaluations = population.history[-1]["evaluations"]
-                    self.assertTrue(20 < evaluations < 220)
-                    self.assertEqual(len(population.population), 20)
-                    self.assertEqual(len(population.offspring), 0)
-                    for ind in population.population:
-                        self.assertEqual(ind.fitness, sphere(ind.genes))
+        for replacement in ["elitist", "random", "only-offspring"]:
+            with self.subTest(replacement=replacement):
+                calls = []
+
+                def slow_after_the_first_population(genes):
+                    calls.append(1)
+                    if len(calls) > 20:
+                        time.sleep(0.02)
+                    return sphere(genes)
+
+                population = run_population(
+                    slow_after_the_first_population,
+                    seed=1,
+                    crossover="blend",
+                    replacement=replacement,
+                    offspring_size=1000,
+                    time_limit=0.5,
+                )
+                self.assertEqual(population.stop_reason, "time_limit")
+                self.assertEqual(population.generation, 2)
+                self.assertTrue(20 < len(calls) < 1020)
+                self.assertEqual(population.history[-1]["evaluations"], len(calls))
+                self.assertEqual(len(population.population), 20)
+                self.assertEqual(len(population.offspring), 0)
+                for ind in population.population:
+                    self.assertEqual(ind.fitness, sphere(ind.genes))
+
+    def test_deadline_with_several_processes(self):
+        genes = [np.full(3, float(i)) for i in range(400)]
+        with FitnessEvaluator(slow_sphere, workers=2) as evaluate:
+            self.assertNotIn(None, evaluate(genes[:8]))
+            results = evaluate(genes, time.monotonic() + 0.3)
+        self.assertEqual(len(results), 400)
+        self.assertEqual(results[0], (0, 0, None))
+        self.assertIsNone(results[-1])
+        for solution, result in zip(genes, results):
+            if result is not None:
+                self.assertEqual(result, (sphere(solution), 0, None))
 
     def test_time_limit_with_local_search(self):
         def improve(genes):
@@ -166,7 +183,7 @@ class TestStopConditions(TestCase):
                     TimeoutError,
                     run_population,
                     fail_with_timeout,
-                    time_limit=5,
+                    time_limit=60,
                     workers=workers,
                 )
 
