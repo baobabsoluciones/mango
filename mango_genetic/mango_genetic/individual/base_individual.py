@@ -181,10 +181,11 @@ class Individual:
         Get the fitness value of the individual.
 
         Returns the fitness value representing how well this individual
-        performs according to the optimization objective.
+        performs according to the optimization objective. With several objectives it is
+        a tuple with one value for each of them.
 
         :return: Fitness value of the individual
-        :rtype: float
+        :rtype: Union[float, tuple]
         """
         return self._fitness
 
@@ -413,26 +414,29 @@ class Individual:
             *self._get_gene_bounds(gene_position)
         )
 
-    def dominates(self, other):
+    def dominates(self, other: "Individual") -> bool:
         """
         Check if this individual dominates another individual.
-
-        This method should implement the logic to determine if one individual
-        dominates another in multi-objective optimization problems.
 
         A solution dominates another when:
         - It is equal or better in all objectives
         - It is strictly better in at least one objective
 
+        If the problem has constraints, the individual with the lowest violation
+        dominates the other one, and the objectives are only used if it is the same.
+
         :param other: The other individual to compare against
         :type other: Individual
         :return: True if this individual dominates the other, False otherwise
         :rtype: bool
-
-        Raises:
-            NotImplementedError: This method must be implemented by subclasses
         """
-        raise NotImplementedError
+        if self.violation != other.violation:
+            return self.violation < other.violation
+
+        directions = np.atleast_1d(self.config("optimization_objective"))
+        signs = np.where(directions == "max", -1, 1)
+        difference = signs * np.subtract(self.fitness, other.fitness)
+        return bool(np.all(difference <= 0) and np.any(difference < 0))
 
     def copy(self) -> "Individual":
         """

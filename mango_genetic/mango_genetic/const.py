@@ -20,6 +20,8 @@ PERMUTATION_MUTATION_METHODS = ["swap", "insertion", "inversion"]
 
 MUTATION_CONTROL_METHODS = ["static", "adaptative", "gene-based", "population-based"]
 
+MULTIOBJECTIVE_SELECTION_METHODS = ["tournament", "rank", "random", "elitism", "order"]
+
 REPLACEMENT_METHODS = [
     "elitist",
     "elitist-stochastic",

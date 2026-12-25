@@ -14,7 +14,7 @@ In this section we have the main controls of the genetic algorithm:
 
 - **population_size**: The size of the population that will be used in the GA. It has to be an integer value and it defaults to 100.
 - **max_generations**: The maximum number of generations that will be used in the GA. It has to be an integer value and it defaults to 500.
-- **optimization_objective**: The objective of the optimization. It can be `max` or `min`. It has to be a string and can only be either `max` or `min`.
+- **optimization_objective**: The objective of the optimization. It can be `max` or `min`. It has to be a string and can only be either `max` or `min`. If there are several objectives, it has one value for each of them, separated by spaces, such as `min max`. See :doc:`usage` for more information.
 - **selection**: The selection method that will be used in the GA. It can be any of the following values: `random`, `elitism`, `rank`, `order`, `roulette` or `tournament`.
 - **crossover**: The crossover method that will be used in the GA.It can be any of the following values: `one-split`, `two-split`, `mask`, `linear`, `flat`, `blend` or `gaussian`. With the `permutation` encoding it has to be `ox` or `pmx`.
 - **replacement**: The replacement method that will be used in the GA. It can be any of the following values: `random`, `only-offspring`, `elitist` or `elitist-stochastic`.

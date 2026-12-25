@@ -29,6 +29,9 @@ Features
 **Custom Operators**
 - Crossover, mutation, repair and local search functions defined by the user
 
+**Several Objectives**
+- Pareto front of problems with two or more objectives, with NSGA-II
+
 **Constraints**
 - Constraints separated from the fitness, without penalties to adjust
 

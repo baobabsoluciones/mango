@@ -52,6 +52,43 @@ class BoundParameter(ConfigParameter):
         return bounds
 
 
+class ObjectiveParameter(ConfigParameter):
+    """
+    Parameter with the direction of the optimization, or a list with one for each
+    objective.
+
+    :param name: Name of the parameter
+    :type name: str
+    """
+
+    def __init__(self, name: str):
+        super().__init__(name, str, validate=["max", "min"])
+
+    def parse(self, section: str, config_parser: ConfigParser) -> Union[str, tuple]:
+        """
+        Read the directions of the objectives, separated by spaces.
+
+        :param section: Section name in the configuration file
+        :type section: str
+        :param config_parser: Parser with the content of the file
+        :type config_parser: ConfigParser
+        :return: The direction if there is only one objective, or a tuple with the
+            direction of each objective
+        :rtype: Union[str, tuple]
+        :raises ValueError: If any of the values is not max or min
+        """
+        values = config_parser.get(section, self.name).split()
+        if len(values) <= 1:
+            return super().parse(section, config_parser)
+        for value in values:
+            if value not in self.validate:
+                raise ValueError(
+                    f"The value for config parameter {self.name} is not valid. "
+                    f"Each objective must be one of the following: {self.validate}"
+                )
+        return tuple(values)
+
+
 class GeneticBaseConfig(BaseConfig):
     """
     Configuration class for genetic algorithm parameters.
@@ -77,7 +114,7 @@ class GeneticBaseConfig(BaseConfig):
         "main": [
             ConfigParameter("population_size", int, 100),
             ConfigParameter("max_generations", int, 500),
-            ConfigParameter("optimization_objective", str, validate=["max", "min"]),
+            ObjectiveParameter("optimization_objective"),
             ConfigParameter("selection", str, validate=SELECTION_METHODS),
             ConfigParameter("crossover", str, validate=CROSSOVER_METHODS),
             ConfigParameter("replacement", str, validate=REPLACEMENT_METHODS),
