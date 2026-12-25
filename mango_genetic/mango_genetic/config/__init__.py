@@ -11,6 +11,7 @@ from .operators import (
     Blend,
     CustomCrossover,
     CustomMutation,
+    Diversity,
     EdgeRecombination,
     Elitism,
     Flat,

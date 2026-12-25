@@ -49,7 +49,7 @@ Features
 - Backups of long runs, which can be resumed with the same result
 
 **Replacement Strategies**
-- Different replacement methods including elitist, stochastic elitist, random, and offspring-only
+- Different replacement methods including elitist, elitist with diversity (as in the hybrid genetic search of Vidal), stochastic elitist, random, and offspring-only
 
 **Configuration System**
 - Configuration from Python or from a TOML file, with an object for each operator and validated with Pydantic

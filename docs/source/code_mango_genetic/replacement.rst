@@ -35,6 +35,44 @@ In this replacement process the population of the next generation is composed by
 
 It is implemented on the :meth:`elitism_replacement<mango_genetic.population.Population._elitist_replacement>` method.
 
+Diversity replacement
+~~~~~~~~~~~~~~~~~~~~~
+
+With the elitist replacement the population fills soon with small variations of the best solution, and then the crossover can not create anything new. In this replacement process, proposed by :cite:`vidal2012hybrid` for vehicle routing problems, an individual survives if it is good or if it is different from the others.
+
+The individuals of the current generation and the children are removed one by one until there are as many as ``population_size``. Each time, the one with the highest value of this score is removed:
+
+.. math::
+
+    score_i = r^{fitness}_i + \left(1 - \frac{elite}{n}\right) r^{diversity}_i
+
+where :math:`n` is the number of individuals left, :math:`r^{fitness}_i` is the position of the individual from best to worst fitness and :math:`r^{diversity}_i` is its position from the most different to the most similar to the others. The diversity is the average distance to the most similar individuals. The best ``elite`` individuals are never removed.
+
+To use it, set the parameter ``replacement`` of the configuration to ``"diversity"``, or to a ``Diversity`` object:
+
+.. code-block:: python
+
+    from mango_genetic.config import Diversity
+
+    config = GeneticConfig(
+        encoding=Permutation(length=60),
+        crossover="auto",
+        replacement=Diversity(distance="edges"),
+        ...
+    )
+
+The parameters are:
+
+- **distance**: How two individuals are compared. With ``genes``, the default, it is the average difference of the genes in the same position. With ``edges``, only for permutations, it is the share of genes that are not next to each other in the other individual. Use ``edges`` if the solution is a route and ``genes`` if the position is important, as in most of the schedules and assignments.
+- **elite**: 4 by default.
+- **neighbours**: Number of similar individuals used to calculate the diversity, 5 by default.
+
+The right distance is important: in the traveling salesman problem the results are clearly better than with the elitist replacement with ``edges``, and no better with ``genes``.
+
+It takes more time in each generation, about 10 milliseconds with 100 individuals of 100 genes, and it converges more slowly. It is a good choice when evaluating a solution is slow or there are many generations. If the evaluation is very fast, compare it with an elitist replacement with the same ``time_limit``.
+
+It is implemented on the :meth:`diversity_replacement<mango_genetic.population.Population._diversity_replacement>` method.
+
 Elitist stochastic replacement
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
