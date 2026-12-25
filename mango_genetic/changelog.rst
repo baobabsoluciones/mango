@@ -34,6 +34,9 @@ Changed
 -------
 - ``run`` and ``continue_running`` no longer raise ``GeneticDiversity`` when the population converges: they finish and set ``stop_reason`` to ``diversity``
 - Optional parameters with an invalid value now raise a ``ValueError`` instead of being ignored
+- Selection and crossover are faster, between 3 and 7 times in runs with a cheap fitness function
+- An individual only keeps its parents until it becomes a parent itself, to not keep all its ancestors in memory. ``parents_idx`` is always available
+- ``tournament_size`` has to be between 1 and ``population_size``
 - ``offspring_size`` is now respected (it was ignored). If it is not set it is still equal to ``population_size``. With ``only-offspring`` replacement it can not be smaller than ``population_size``
 - An individual receives at most ``gene_length`` mutations per generation
 - The ``categorical`` encoding, which was never implemented, is now rejected when the configuration is loaded

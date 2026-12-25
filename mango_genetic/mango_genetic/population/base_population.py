@@ -48,6 +48,8 @@ class Population:
         self._optimization_objective = self.config("optimization_objective")
         self.population = np.array([], dtype=Individual)
         self.selection_probs = []
+        self._cumulative_probs = None
+        self._cumulative_source = None
         self.offspring = np.array([], dtype=Individual)
         self.best = None
         self._count_individuals = 0
@@ -107,6 +109,15 @@ class Population:
         ]:
             raise ConfigurationError(
                 f"Encoding {self._encoding} not supported for crossover type {self._crossover_type}"
+            )
+
+        if (
+            self._selection_type == "tournament"
+            and not 1 <= self._tournament_size <= self.population_size
+        ):
+            raise ConfigurationError(
+                f"tournament_size ({self._tournament_size}) should be between 1 and "
+                f"population_size ({self.population_size})"
             )
 
         min_gene_length = {"one-split": 2, "two-split": 3}.get(self._crossover_type, 1)
@@ -377,6 +388,8 @@ class Population:
         - Gaussian: Gaussian distribution crossover (real encoding only)
         - Morphology: Morphological crossover (not implemented)
         """
+        self.offspring = list(self.offspring)
+
         if self._crossover_type == "one-split":
             self._one_split_crossover()
         elif self._crossover_type == "two-split":
@@ -395,6 +408,8 @@ class Population:
             self._morphology_crossover()
         else:
             raise NotImplementedError("Crossover method not implemented")
+
+        self.offspring = np.array(self.offspring, dtype=Individual)
 
     def mutate(self):
         """
@@ -574,19 +589,40 @@ class Population:
         with the winner being selected based on fitness. Selection probability
         is proportional to the number of tournament wins.
         """
-        wins = np.zeros(self.population_size)
         fitness_values = np.array(
             [self.extract_fitness(obj) for obj in self.population]
         )
         find_winner = np.argmax if self._optimization_objective == "max" else np.argmin
 
-        for _ in range(self._offspring_size * 2):
-            individuals = self._random.numpy.choice(
-                self.population_size, size=self._tournament_size, replace=False
-            )
-            wins[individuals[find_winner(fitness_values[individuals])]] += 1
+        tournaments = self._draw_tournaments(self._offspring_size * 2)
+        positions = find_winner(fitness_values[tournaments], axis=1)
+        winners = tournaments[np.arange(len(tournaments)), positions]
+        wins = np.bincount(winners, minlength=self.population_size)
 
         self.selection_probs = wins / np.sum(wins)
+
+    def _draw_tournaments(self, number: int) -> np.ndarray:
+        """
+        Draw the individuals that take part in each tournament.
+
+        All the tournaments are drawn at the same time with the algorithm of Robert
+        Floyd, which chooses different individuals for each tournament without having
+        to shuffle the whole population.
+
+        :param number: Number of tournaments
+        :type number: int
+        :return: Matrix with the positions of the individuals of one tournament in
+            each row
+        :rtype: numpy.ndarray
+        """
+        tournaments = np.empty((number, self._tournament_size), dtype=int)
+        first = self.population_size - self._tournament_size
+        for column in range(self._tournament_size):
+            last = first + column
+            drawn = self._random.numpy.randint(0, last + 1, number)
+            repeated = (tournaments[:, :column] == drawn[:, None]).any(axis=1)
+            tournaments[:, column] = np.where(repeated, last, drawn)
+        return tournaments
 
     def _boltzmann_selection(self):
         """
@@ -613,28 +649,48 @@ class Population:
             GeneticDiversity: When unable to select different parents due to low diversity
         """
 
-        parents = self._random.numpy.choice(
-            self.population, size=1, replace=False, p=self.selection_probs
-        )
+        parents = [self._draw_parent()]
 
-        for i in range(n - 1):
-            next_parent = self._random.numpy.choice(
-                self.population, size=1, replace=False, p=self.selection_probs
-            )
+        for _ in range(n - 1):
+            next_parent = self._draw_parent()
             k = 0
 
             while next_parent in parents:
                 k += 1
-                next_parent = self._random.numpy.choice(
-                    self.population, size=1, replace=False, p=self.selection_probs
-                )
+                next_parent = self._draw_parent()
 
                 if k >= self.population_size:
                     raise GeneticDiversity
 
-            parents = np.concatenate((parents, next_parent))
+            parents.append(next_parent)
 
         return tuple(parents)
+
+    def _draw_parent(self) -> Individual:
+        """
+        Draw one individual of the population based on the selection probabilities.
+
+        The cumulative probabilities are the same for all the parents of a generation,
+        so they are only calculated when the selection probabilities change.
+
+        :return: The individual
+        :rtype: Individual
+        :raises ValueError: If the selection probabilities are not finite numbers
+        """
+        if self._cumulative_source is not self.selection_probs:
+            self._cumulative_probs = np.cumsum(self.selection_probs)
+            if not np.isfinite(self._cumulative_probs[-1]):
+                raise ValueError(
+                    "The selection probabilities are not valid. Check that the "
+                    "fitness of all the individuals is a finite number"
+                )
+            self._cumulative_probs /= self._cumulative_probs[-1]
+            self._cumulative_source = self.selection_probs
+
+        position = self._cumulative_probs.searchsorted(
+            self._random.numpy.random_sample(), side="right"
+        )
+        return self.population[position]
 
     # -------------------
     # Crossover
@@ -695,7 +751,7 @@ class Population:
         while len(self.offspring) < self._offspring_size:
             p1, p2 = self._select_parents()
 
-            random_indices = self._random.numpy.choice([0, 1], size=self._gene_length)
+            random_indices = self._random.numpy.randint(0, 2, self._gene_length)
             offspring_1 = np.where(random_indices, p1.genes, p2.genes)
             random_indices = 1 - random_indices
             offspring_2 = np.where(random_indices, p1.genes, p2.genes)
@@ -854,6 +910,9 @@ class Population:
         offspring population has reached offspring_size the genes are discarded, as
         some crossovers create more children than needed in their last iteration.
 
+        The parents forget their own parents, although they keep their indices. If
+        not, all the ancestors would stay in memory during the whole run.
+
         :param genes: Genetic information for the new offspring
         :type genes: numpy.ndarray
         :param parents: Parent individuals of the offspring
@@ -862,6 +921,8 @@ class Population:
         if len(self.offspring) >= self._offspring_size:
             return
         self._count_individuals += 1
+        for parent in parents:
+            parent.parents = None
         offspring = Individual(
             genes=genes,
             idx=self._count_individuals,
@@ -869,7 +930,7 @@ class Population:
             config=self.config,
         )
 
-        self.offspring = np.concatenate((self.offspring, np.array([offspring])))
+        self.offspring.append(offspring)
 
     # -------------------
     # Mutation
