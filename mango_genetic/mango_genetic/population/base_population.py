@@ -16,6 +16,7 @@ from mango_genetic.shared.cache import KEY_SIZE, FitnessCache
 from mango_genetic.shared.diversity import get_survivors
 from mango_genetic.shared.evaluation import FitnessEvaluator
 from mango_genetic.shared.exceptions import GeneticDiversity
+from mango_genetic.shared.l_shade import DifferentialEvolution
 from mango_genetic.shared.operator_chooser import OperatorChooser
 from mango_genetic.shared.pareto import (
     HypervolumeTracker,
@@ -148,8 +149,13 @@ class Population:
                 ("crossover", self._crossover),
                 ("mutation", self._mutation),
             ]
-            if operator.type == "auto"
+            if operator is not None and operator.type == "auto"
         }
+        self._differential_evolution = (
+            None
+            if config.algorithm == "genetic"
+            else DifferentialEvolution(config.algorithm, self._gene_length)
+        )
         self._local_search = config.local_search
         self._replacement_type = getattr(config.replacement, "type", config.replacement)
         self._avoid_duplicates = config.avoid_duplicates
@@ -167,6 +173,8 @@ class Population:
             population, as proposed by Schaffer (1989)
         :rtype: float
         """
+        if self._mutation is None:
+            return 0.0
         rate = self._mutation.rate
         if rate == "gene-based":
             return 1 / self._gene_length
@@ -378,14 +386,12 @@ class Population:
                 return
 
             try:
-                self.selection()
-                self.crossover()
+                self._create_offspring()
             except GeneticDiversity:
                 self.offspring = np.array([], dtype=Individual)
                 self.stop_reason = "diversity"
                 return
 
-            self.mutate()
             self._repair(self.offspring)
             self.update_population()
             self._learn_operators()
@@ -414,6 +420,17 @@ class Population:
             if self.stop():
                 return
             self._save_backup(self.generation - 1)
+
+    def _create_offspring(self):
+        """
+        Create the children of a generation, which are not evaluated.
+        """
+        if self._differential_evolution is not None:
+            self._create_differential_offspring()
+            return
+        self.selection()
+        self.crossover()
+        self.mutate()
 
     def _update_stagnation(self, previous_best: Optional[Individual]):
         """
@@ -604,6 +621,8 @@ class Population:
                 name: chooser.get_state() for name, chooser in self._choosers.items()
             },
             "hypervolume": self._hypervolume and self._hypervolume.get_state(),
+            "differential_evolution": self._differential_evolution
+            and self._differential_evolution.get_state(),
             "history": self.history,
             "data": self._compact([ind.data for ind in individuals]),
             "violations": self._compact([ind.violations for ind in individuals]),
@@ -692,7 +711,9 @@ class Population:
             "encoding",
             "population_size",
         }
-        return self.config.model_dump(mode="json", include=params)
+        params = self.config.model_dump(mode="json", include=params)
+        algorithm = self.config.algorithm
+        return {**params, "algorithm": getattr(algorithm, "type", algorithm)}
 
     def _restore(self, state: dict, arrays: dict):
         """
@@ -731,6 +752,7 @@ class Population:
         if not self._uses_pareto:
             self.best = individuals.pop()
         self.population = np.array(individuals, dtype=Individual)
+        self.population_size = len(self.population)
 
         self.generation = state["generation"]
         self.stop_reason = state["stop_reason"]
@@ -747,7 +769,9 @@ class Population:
         self._elapsed_time = state["elapsed_time"]
         self._stagnant_generations = state["stagnant_generations"]
         self._coefficient_variation = state["coefficient_variation"]
-        if self._mutation.adapt_every is not None:
+        if self._differential_evolution is not None:
+            self._differential_evolution.set_state(state["differential_evolution"])
+        elif self._mutation.adapt_every is not None:
             self._mutation_rate = state["mutation_rate"]
         self._random.set_state(state["random"])
         if self._uses_pareto:
@@ -825,6 +849,8 @@ class Population:
         violated = self._count_violated()
         if violated:
             record["violated"] = {name: n / size for name, n in violated.items()}
+        if self._differential_evolution is not None:
+            record["population_size"] = size
         for name, chooser in self._choosers.items():
             record[f"{name}_shares"] = chooser.shares
         self.history.append(record)
@@ -1149,6 +1175,9 @@ class Population:
         - Diversity: Keep the individuals that are good or different from the others
         - Elitist-stochastic: Probabilistic selection based on fitness
         """
+        if self._differential_evolution is not None:
+            self._one_to_one_replacement()
+            return
         if self._avoid_duplicates:
             self._discard_duplicates()
 
@@ -1994,6 +2023,9 @@ class Population:
         The improvement of a child is the difference between its fitness and the one of
         its best parent.
         """
+        if self._differential_evolution is not None:
+            self._learn_differences()
+            return
         offspring = self._get_evaluated(self.offspring)
         if not self._choosers or len(offspring) == 0:
             return
@@ -2008,6 +2040,89 @@ class Population:
         for name, chooser in self._choosers.items():
             used = [getattr(ind, f"{name}_type") for ind in offspring]
             chooser.update(used, improvements)
+
+    # -------------------
+    # Differential evolution
+    # -------------------
+    def _create_differential_offspring(self):
+        """
+        Create a child of each individual with differential evolution.
+
+        They are in the same order as their parents. The function used is
+        current-to-pbest/1/bin, from Zhang and Sanderson (2009), with the parameters
+        adapted as in Tanabe and Fukunaga (2014).
+        """
+        children = self._differential_evolution.create(
+            np.array([ind.genes for ind in self.population]),
+            self._best_first(self.population),
+            self.config.encoding.bounds,
+            self._random,
+        )
+        self.offspring = []
+        self._offspring_size = len(self.population)
+        for parent, genes in zip(self.population, children):
+            self._add_offspring(genes, parent)
+        self.offspring = np.array(self.offspring, dtype=Individual)
+
+    def _learn_differences(self):
+        """
+        Update the parameters of the differential evolution with the last children.
+        """
+        is_evaluated = np.array([ind.fitness is not None for ind in self.offspring])
+        parents = self.population[is_evaluated]
+        size = len(parents)
+        if size == 0:
+            return
+        values = self._get_comparable_fitness(
+            np.concatenate((parents, self.offspring[is_evaluated]))
+        )
+        if self._optimization_objective == "max":
+            values = -values
+        improvements = np.zeros(len(self.population))
+        is_better = values[size:] < values[:size]
+        positions = np.flatnonzero(is_evaluated)[is_better]
+        improvements[positions] = (values[:size] - values[size:])[is_better]
+        self._differential_evolution.learn(
+            improvements,
+            np.array([ind.genes for ind in self.population]),
+            self._random,
+        )
+
+    def _one_to_one_replacement(self):
+        """
+        Replace each individual with its child if it is not worse.
+
+        Then the worst individuals are removed, as the size of the population decreases
+        linearly with the share of the run that is done.
+        """
+        positions = {ind.idx: i for i, ind in enumerate(self.population)}
+        for child in self.offspring:
+            position = positions[child.parents_idx[0]]
+            if not self._is_better(self.population[position], child):
+                self.population[position] = child
+        self.offspring = np.array([], dtype=Individual)
+
+        initial = self.config.population_size
+        final = self.config.algorithm.final_population_size
+        size = round(initial + (final - initial) * self._get_progress())
+        if size < len(self.population):
+            best_first = self._best_first(self.population)
+            self.population = self.population[best_first[:size]]
+            self.population_size = size
+
+    def _get_progress(self) -> float:
+        """
+        Get which share of the run is done, using the limit that is closer.
+
+        :return: Number from 0 to 1
+        :rtype: float
+        """
+        progress = [self.generation / self.max_generations]
+        if self.config.max_evaluations is not None:
+            progress.append(self._count_evaluations / self.config.max_evaluations)
+        if self._deadline is not None:
+            progress.append(1 - (self._deadline - monotonic()) / self.config.time_limit)
+        return min(1.0, max(progress))
 
     def _function_mutation(self):
         """

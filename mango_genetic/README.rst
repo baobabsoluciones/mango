@@ -27,6 +27,9 @@ Features
 **Mutation Control**
 - Configurable mutation rates with static, adaptive, gene-based, and population-based approaches
 
+**Differential Evolution**
+- L-SHADE as an alternative to the genetic algorithm for real numbers, without operators to choose
+
 **Custom Operators**
 - Crossover, mutation, repair and local search functions defined by the user
 

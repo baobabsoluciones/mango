@@ -40,6 +40,38 @@ class Operator(BaseModel):
 
 
 # -------------------
+# Algorithm
+# -------------------
+class LSHADE(BaseModel):
+    """
+    Differential evolution that adapts its parameters and reduces its population.
+
+    It is only for real genes, and it replaces the selection, the crossover, the mutation
+    and the replacement. The size of the population decreases from ``population_size`` to
+    ``final_population_size`` at the end of the run.
+
+    :param final_population_size: Number of individuals at the end
+    :type final_population_size: int
+    :param best_share: Share of the population from which a good individual is chosen to
+        guide each change. With a lower value it converges sooner
+    :type best_share: float
+    :param memory_size: Number of generations whose best parameters are remembered
+    :type memory_size: int
+    :param archive_rate: Number of replaced individuals that are remembered, relative to
+        the size of the population
+    :type archive_rate: float
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    type: Literal["l-shade"] = "l-shade"
+    final_population_size: int = Field(4, ge=4)
+    best_share: float = Field(0.11, gt=0, le=1)
+    memory_size: int = Field(6, ge=1)
+    archive_rate: float = Field(2.6, ge=0)
+
+
+# -------------------
 # Selection
 # -------------------
 class Selection(Operator):

@@ -19,6 +19,7 @@ from mango_genetic.config.encodings import (
     Real,
 )
 from mango_genetic.config.operators import (
+    LSHADE,
     OX,
     PMX,
     SBX,
@@ -60,6 +61,14 @@ DEFAULT_MUTATIONS = {
     "categorical": Uniform,
     "mixed": Uniform,
 }
+GENETIC_PARAMETERS = (
+    "crossover",
+    "mutation",
+    "selection",
+    "replacement",
+    "offspring_size",
+)
+L_SHADE_INDIVIDUALS_PER_GENE = 18
 
 
 def _accept_shortcuts(custom: Optional[type] = None) -> BeforeValidator:
@@ -131,6 +140,15 @@ AnyMutation = Annotated[
     Field(discriminator="type"),
     _accept_shortcuts(CustomMutation),
 ]
+AnyAlgorithm = Union[
+    Literal["genetic"],
+    Annotated[
+        LSHADE,
+        BeforeValidator(
+            lambda value: LSHADE() if value in ("l-shade", LSHADE) else value
+        ),
+    ],
+]
 AnyReplacement = Union[
     Literal["elitist", "elitist-stochastic", "random", "only-offspring"],
     Annotated[
@@ -160,7 +178,12 @@ class GeneticConfig(BaseModel):
     :type several_objectives: str
     :param encoding: Type, number and bounds of the genes
     :type encoding: Union[Real, Integer, Binary, Permutation, Categorical, Mixed]
-    :param crossover: How the children are created from their parents
+    :param algorithm: ``genetic`` for a genetic algorithm, whose operators are the other
+        parameters, or ``l-shade`` for a differential evolution, only for real genes,
+        that does not use them
+    :type algorithm: Union[str, LSHADE]
+    :param crossover: How the children are created from their parents. It is required in
+        the genetic algorithm
     :type crossover: Union[Operator, str, Callable]
     :param mutation: How the children are changed. The default one depends on the
         encoding: ``Uniform``, ``Flip`` or ``Inversion``
@@ -247,7 +270,8 @@ class GeneticConfig(BaseModel):
     objective: Union[Direction, Annotated[Tuple[Direction, ...], Field(min_length=2)]]
     several_objectives: Literal["pareto", "priority"] = "pareto"
     encoding: AnyEncoding
-    crossover: AnyCrossover
+    algorithm: AnyAlgorithm = "genetic"
+    crossover: Optional[AnyCrossover] = None
     mutation: Optional[AnyMutation] = None
     selection: AnySelection = Tournament()
     replacement: AnyReplacement = "elitist"
@@ -317,19 +341,39 @@ class GeneticConfig(BaseModel):
         """
         if not isinstance(values, dict):
             return values
+        algorithm = values.get("algorithm") or "genetic"
+        if algorithm != "genetic":
+            values = {"avoid_duplicates": False, **values}
+            length = cls._get_from_encoding(values, "length")
+            if isinstance(length, int) and length > 0:
+                size = L_SHADE_INDIVIDUALS_PER_GENE * length
+                values = {"population_size": size, **values}
+            return values
         if values.get("replacement") == "only-offspring":
             values = {"avoid_duplicates": False, **values}
         if values.get("mutation") is not None:
             return values
-        encoding = values.get("encoding")
-        name = (
-            encoding.get("type")
-            if isinstance(encoding, dict)
-            else getattr(encoding, "type", None)
-        )
+        name = cls._get_from_encoding(values, "type")
         if name not in DEFAULT_MUTATIONS:
             return values
         return {**values, "mutation": DEFAULT_MUTATIONS[name]()}
+
+    @staticmethod
+    def _get_from_encoding(values: dict, name: str) -> Any:
+        """
+        Get a parameter of the encoding before it is validated.
+
+        :param values: Parameters given by the user
+        :type values: dict
+        :param name: Name of the parameter
+        :type name: str
+        :return: Its value, or None if it does not have it
+        :rtype: Any
+        """
+        encoding = values.get("encoding")
+        if isinstance(encoding, dict):
+            return encoding.get(name)
+        return getattr(encoding, name, None)
 
     @model_validator(mode="after")
     def _check_combinations(self):
@@ -338,8 +382,14 @@ class GeneticConfig(BaseModel):
 
         :raises ValueError: If any combination is not valid
         """
+        if self.algorithm != "genetic":
+            self._check_l_shade()
+        elif self.crossover is None:
+            raise ValueError("crossover is required")
         for name in ("crossover", "mutation"):
             operator = getattr(self, name)
+            if operator is None:
+                continue
             if self.encoding.type not in operator.encodings:
                 raise ValueError(
                     f"The {name} {operator.type} can not be used with the encoding "
@@ -380,6 +430,39 @@ class GeneticConfig(BaseModel):
             self._check_priority()
         return self
 
+    def _check_l_shade(self):
+        """
+        Check that the parameters can be used with the differential evolution.
+
+        :raises ValueError: If any parameter is not valid with it
+        """
+        name = self.algorithm.type
+        if self.encoding.type != "real":
+            raise ValueError(
+                f"The algorithm {name} can not be used with the encoding "
+                f"{self.encoding.type}. It works with: real"
+            )
+        unused = [
+            parameter
+            for parameter in GENETIC_PARAMETERS
+            if parameter in self.model_fields_set
+            and getattr(self, parameter) is not None
+        ]
+        if unused:
+            raise ValueError(f"The algorithm {name} does not use {', '.join(unused)}")
+        if self.avoid_duplicates:
+            raise ValueError(f"avoid_duplicates can not be used with {name}")
+        if self.uses_pareto:
+            raise ValueError(
+                f"The algorithm {name} can only be used with several objectives if "
+                f"they have priorities"
+            )
+        if self.population_size < self.algorithm.final_population_size:
+            raise ValueError(
+                f"population_size ({self.population_size}) can not be lower than "
+                f"final_population_size ({self.algorithm.final_population_size})"
+            )
+
     def _check_only_offspring(self):
         """
         Check that there are enough children to replace the whole population.
@@ -406,7 +489,7 @@ class GeneticConfig(BaseModel):
         """
         if not self.is_multiobjective:
             raise ValueError("priority can only be used with several objectives")
-        if self.mutation.adapt_every is not None:
+        if self.mutation is not None and self.mutation.adapt_every is not None:
             raise ValueError("adapt_every can not be used with several objectives")
         if self.target_fitness is not None:
             raise ValueError("target_fitness can not be used with several objectives")
