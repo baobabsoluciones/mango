@@ -23,6 +23,7 @@ from mango_genetic.shared.pareto import (
     get_crowding_distance,
     get_fronts,
 )
+from mango_genetic.shared.penalty import Penalty
 from mango_genetic.shared.random_source import RandomSource
 from mango_genetic.shared.worker_pool import Failure
 
@@ -155,6 +156,11 @@ class Population:
             None
             if config.algorithm == "genetic"
             else DifferentialEvolution(config.algorithm, self._gene_length)
+        )
+        self._penalty = (
+            None
+            if config.constraints == "feasible-first"
+            else Penalty(config.constraints)
         )
         self._local_search = config.local_search
         self._replacement_type = getattr(config.replacement, "type", config.replacement)
@@ -623,6 +629,7 @@ class Population:
             "hypervolume": self._hypervolume and self._hypervolume.get_state(),
             "differential_evolution": self._differential_evolution
             and self._differential_evolution.get_state(),
+            "penalty": self._penalty and self._penalty.get_state(),
             "history": self.history,
             "data": self._compact([ind.data for ind in individuals]),
             "violations": self._compact([ind.violations for ind in individuals]),
@@ -776,6 +783,11 @@ class Population:
         self._random.set_state(state["random"])
         if self._uses_pareto:
             self._hypervolume.set_state(state["hypervolume"])
+        if self._penalty is not None:
+            if state["penalty"] is None:
+                self._penalty.start(self._get_evaluated(self.population))
+            else:
+                self._penalty.set_state(state["penalty"])
         for name, chooser in self._choosers.items():
             chooser.set_state(state["operators"].get(name))
         cached = zip(
@@ -849,6 +861,8 @@ class Population:
         violated = self._count_violated()
         if violated:
             record["violated"] = {name: n / size for name, n in violated.items()}
+        if self._penalty is not None:
+            record["penalty"] = self._penalty.weight
         if self._differential_evolution is not None:
             record["population_size"] = size
         for name, chooser in self._choosers.items():
@@ -1157,7 +1171,10 @@ class Population:
         Ensures that all individuals in both the main population and offspring
         have their fitness values calculated using the configured evaluator.
         """
-        self._update_fitness(np.concatenate((self.population, self.offspring)))
+        individuals = np.concatenate((self.population, self.offspring))
+        self._update_fitness(individuals)
+        if self._penalty is not None:
+            self._penalty.start(self._get_evaluated(individuals))
 
     def replace(self):
         """
@@ -1178,6 +1195,8 @@ class Population:
         if self._differential_evolution is not None:
             self._one_to_one_replacement()
             return
+        if self._penalty is not None:
+            self._penalty.adapt(self.offspring)
         if self._avoid_duplicates:
             self._discard_duplicates()
 
@@ -2545,6 +2564,9 @@ class Population:
         worst fitness of the feasible ones, made worse by their violation, as proposed
         by Deb (2000). This way no penalty parameter is needed.
 
+        With the adaptive penalty, the fitness of all of them gets worse by their violation
+        multiplied by a weight that changes during the run.
+
         With several objectives by priority, they are the position in the order from best
         to worst, which is the same for the individuals that are equal.
 
@@ -2562,6 +2584,8 @@ class Population:
         fitness_values = np.array(
             [self.extract_fitness(obj) for obj in population], dtype=float
         )
+        if self._penalty is not None:
+            return self._penalize(fitness_values, population)
         violation = np.array([obj.violation for obj in population])
         infeasible = violation > 0
         if not infeasible.any():
@@ -2576,13 +2600,31 @@ class Population:
             fitness_values[infeasible] = worst + violation[infeasible]
         return fitness_values
 
+    def _penalize(
+        self, fitness_values: np.ndarray, population: np.ndarray
+    ) -> np.ndarray:
+        """
+        Make the fitness of the individuals worse by their violation.
+
+        :param fitness_values: Fitness of each individual
+        :type fitness_values: numpy.ndarray
+        :param population: Array of evaluated individuals
+        :type population: numpy.ndarray
+        :return: Fitness with the penalty, infinite if it was not a number
+        :rtype: numpy.ndarray
+        """
+        sign = -1 if self._optimization_objective == "max" else 1
+        values = sign * fitness_values + self._penalty.measure(population)
+        return sign * np.where(np.isnan(values), np.inf, values)
+
     def _best_first(self, population: np.ndarray) -> np.ndarray:
         """
         Get the positions that sort a population from best to worst individual.
 
         Takes into account the optimization objective, so the first position is the
         lowest fitness when minimizing and the highest fitness when maximizing. The
-        infeasible individuals go last, sorted by their violation.
+        infeasible individuals go last, sorted by their violation, unless the penalty is
+        adaptive.
 
         With several objectives they are sorted as in NSGA-II: first by front, and
         inside each front from the most isolated individual to the most crowded one. If
@@ -2607,6 +2649,10 @@ class Population:
         )
         if self._optimization_objective == "max":
             fitness_values = -fitness_values
+        if self._penalty is not None:
+            values = self._get_comparable_fitness(population)
+            sign = -1 if self._optimization_objective == "max" else 1
+            return np.argsort(sign * values, kind="stable")
 
         violation = np.array([obj.violation for obj in population])
         if violation.any():

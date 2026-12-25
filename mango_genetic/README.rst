@@ -40,7 +40,7 @@ Features
 - Several populations that evolve in parallel and exchange individuals, with the same or different operators
 
 **Constraints**
-- Constraints separated from the fitness, without penalties to adjust, with their own names
+- Constraints separated from the fitness, without penalties to adjust, with their own names, and an optional penalty that adapts itself
 
 **Run Control**
 - Limits of time, generations, evaluations and stagnation, a target fitness, and a function called after each generation to show the progress or cancel

@@ -86,6 +86,7 @@ Only **objective**, **encoding** and **crossover** are required, and **crossover
 - **replacement**: Which individuals survive. It can be ``elitist``, ``diversity`` (or a ``Diversity`` object with the parameters **distance**, **elite** and **neighbours**), ``elitist-stochastic``, ``random`` or ``only-offspring`` and it defaults to ``elitist``. See :doc:`replacement`.
 - **population_size**: The number of individuals. It defaults to 100, or to 18 for each gene with ``l-shade``.
 - **offspring_size**: The number of children of each generation. It defaults to **population_size**.
+- **constraints**: How the solutions that violate the constraints are compared: ``feasible-first``, which is the default, or ``adaptive-penalty`` (or an ``AdaptivePenalty`` object with the parameter **feasible_share**). See :doc:`usage`.
 - **avoid_duplicates**: If it is true, the children with the same genes as another individual are discarded before the replacement. It defaults to true, except with the replacement ``only-offspring``, which does not allow it. See :doc:`replacement`.
 - **cache_size**: The number of solutions whose fitness is remembered, to not evaluate them again. It defaults to 10000. If the fitness is random, use 0. See :doc:`usage`.
 - **repair**: A function that makes a solution valid. See :doc:`usage`.
