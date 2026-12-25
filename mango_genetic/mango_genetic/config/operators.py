@@ -1,3 +1,4 @@
+from pathlib import Path
 from typing import Callable, ClassVar, FrozenSet, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -364,3 +365,25 @@ class LocalSearch(BaseModel):
     function: Callable
     size: int = Field(1, ge=1)
     interval: int = Field(1, ge=1)
+
+
+# -------------------
+# Backup
+# -------------------
+class Backup(BaseModel):
+    """
+    File with the state of the algorithm, to be able to resume it later.
+
+    It is written with the first population, after every interval generations and when
+    the algorithm stops. Each time it replaces the previous one.
+
+    :param path: Path to the file
+    :type path: Union[str, PathLike]
+    :param interval: Number of generations between one backup and the next one
+    :type interval: int
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    path: Path
+    interval: int = Field(10, ge=1)

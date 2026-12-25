@@ -23,3 +23,35 @@ class RandomSource:
         else:
             self.python = random.Random(seed)
             self.numpy = np.random.RandomState(seed)
+
+    def get_state(self) -> Optional[dict]:
+        """
+        Get the state of the generators, to continue later with the same numbers.
+
+        :return: State that can be converted to JSON, or None if the generators are the
+            global ones
+        :rtype: Optional[dict]
+        """
+        if self.python is random:
+            return None
+        python = self.python.getstate()
+        name, keys, *numpy = self.numpy.get_state()
+        return {
+            "python": [python[0], list(python[1]), python[2]],
+            "numpy": [name, keys.tolist(), *numpy],
+        }
+
+    def set_state(self, state: Optional[dict]):
+        """
+        Continue from a previous state.
+
+        The global generators are never changed.
+
+        :param state: Result of get_state
+        :type state: dict, optional
+        """
+        if state is None or self.python is random:
+            return
+        version, keys, gauss = state["python"]
+        self.python.setstate((version, tuple(keys), gauss))
+        self.numpy.set_state(tuple(state["numpy"]))

@@ -1,6 +1,7 @@
 import logging
 from collections import Counter
 from math import sqrt
+from os import PathLike
 from time import monotonic
 from typing import Iterable, Optional, Union
 
@@ -8,6 +9,7 @@ import numpy as np
 from mango_genetic.config import GeneticConfig
 from mango_genetic.individual import Individual
 from mango_genetic.problem import Problem
+from mango_genetic.shared.backup import read_backup, write_backup
 from mango_genetic.shared.evaluation import FitnessEvaluator
 from mango_genetic.shared.exceptions import GeneticDiversity
 from mango_genetic.shared.pareto import get_crowding_distance, get_fronts
@@ -72,6 +74,7 @@ class Population:
         self._optimization_objective = config.objective
         self._is_multiobjective = config.is_multiobjective
         self._is_started = False
+        self._is_resumed = False
         self.history = []
         self._count_evaluations = 0
         self._elapsed_time = 0.0
@@ -222,7 +225,10 @@ class Population:
                 self._evolve()
             finally:
                 self._fitness_evaluator = None
-                self._elapsed_time += monotonic() - self._start_time
+                self._elapsed_time = self._get_elapsed_time()
+                self._start_time = None
+            if self.config.backup is not None:
+                self.save(self.config.backup.path)
             state = self._describe(self.history[-1]) if self.history else ""
             log.info("Stopped by %s. %s", self.stop_reason, state)
 
@@ -244,7 +250,9 @@ class Population:
         """
         time_limit = self.config.time_limit
         self.stop_reason = None
-        self._stagnant_generations = 0
+        if not self._is_resumed:
+            self._stagnant_generations = 0
+        self._is_resumed = False
 
         if len(self.population) == 0:
             self.init_population()
@@ -257,6 +265,7 @@ class Population:
                 self._coefficient_variation = self._calculate_coefficient_variation()
             self._is_started = True
             self._record_generation(0)
+            self._save_backup(0)
 
         while self.generation <= self.max_generations:
             running_time = monotonic() - self._start_time
@@ -292,8 +301,177 @@ class Population:
 
             if self.stop():
                 return
+            self._save_backup(self.generation - 1)
 
         self.stop_reason = "max_generations"
+
+    def _get_elapsed_time(self) -> float:
+        """
+        Get the time of all the runs, including the current one.
+
+        :return: Time in seconds
+        :rtype: float
+        """
+        if self._start_time is None:
+            return self._elapsed_time
+        return self._elapsed_time + monotonic() - self._start_time
+
+    # -------------------
+    # Backup
+    # -------------------
+    def _save_backup(self, generation: int):
+        """
+        Save the state if the configuration has a backup and it is its turn.
+
+        :param generation: Number of the last generation, 0 for the first population
+        :type generation: int
+        """
+        backup = self.config.backup
+        if backup is not None and generation % backup.interval == 0:
+            self.save(backup.path)
+
+    def save(self, path: Union[str, PathLike]):
+        """
+        Save the state of the algorithm to a file, to continue later with load.
+
+        The file does not have the configuration nor the evaluator.
+
+        :param path: Path to the file. If it exists, it is replaced
+        :type path: Union[str, PathLike]
+        :raises ValueError: If the algorithm has not been run yet
+
+        Example:
+            >>> population.run()
+            >>> population.save("backup.npz")
+        """
+        if not self._is_started:
+            raise ValueError("The algorithm has to be run before saving its state")
+
+        individuals = list(self.population)
+        if self.best is not None:
+            individuals.append(self.best)
+        variation = self._coefficient_variation
+        state = {
+            "compatibility": self._get_compatibility(),
+            "generation": self.generation,
+            "evaluations": self._count_evaluations,
+            "individuals": self._count_individuals,
+            "elapsed_time": self._get_elapsed_time(),
+            "stagnant_generations": self._stagnant_generations,
+            "stop_reason": self.stop_reason,
+            "mutation_rate": float(self._mutation_rate),
+            "coefficient_variation": None if variation is None else float(variation),
+            "random": self._random.get_state(),
+            "parents": [ind.parents_idx for ind in individuals],
+            "history": self.history,
+        }
+        arrays = {
+            "genes": np.array([ind.genes for ind in individuals]),
+            "fitness": np.array([ind.fitness for ind in individuals], dtype=float),
+            "violation": np.array([ind.violation for ind in individuals], dtype=float),
+            "idx": np.array([ind.idx for ind in individuals]),
+        }
+        write_backup(path, state, arrays)
+
+    @classmethod
+    def load(
+        cls,
+        path: Union[str, PathLike],
+        config: GeneticConfig,
+        evaluator: Union[callable, Problem],
+    ) -> "Population":
+        """
+        Create a population from a file, to continue from the state saved in it.
+
+        If the configuration is the same and it has a seed, the result is the same as
+        without the interruption. The objective, the encoding and the size of the
+        population can not change, but the other parameters can.
+
+        :param path: Path to the file, written by save or by the backup of the
+            configuration
+        :type path: Union[str, PathLike]
+        :param config: Configuration of the algorithm
+        :type config: GeneticConfig
+        :param evaluator: Function or class for evaluating individual fitness
+        :type evaluator: Union[callable, Problem]
+        :return: Population that continues when run is called
+        :rtype: Population
+        :raises FileNotFoundError: If the file does not exist
+        :raises ValueError: If the file is not a backup, or the configuration is not
+            compatible with it
+
+        Example:
+            >>> population = Population.load("backup.npz", config, evaluator)
+            >>> population.run()
+        """
+        state, arrays = read_backup(path)
+        population = cls(config, evaluator)
+        population._restore(state, arrays)
+        return population
+
+    def _get_compatibility(self) -> dict:
+        """
+        Get the parameters that have to be the same to use a backup.
+
+        :return: Parameters that can be converted to JSON
+        :rtype: dict
+        """
+        params = {"objective", "encoding", "population_size"}
+        return self.config.model_dump(mode="json", include=params)
+
+    def _restore(self, state: dict, arrays: dict):
+        """
+        Set the state of the algorithm.
+
+        :param state: Values read from a backup
+        :type state: dict
+        :param arrays: Arrays read from a backup
+        :type arrays: dict
+        :raises ValueError: If the configuration is not compatible with the backup
+        """
+        saved = state["compatibility"]
+        for name, value in self._get_compatibility().items():
+            if value != saved[name]:
+                raise ValueError(
+                    f"The backup can not be used with this configuration, because its "
+                    f"{name} is {saved[name]} instead of {value}"
+                )
+
+        individuals = []
+        for i, parents in enumerate(state["parents"]):
+            individual = Individual(
+                genes=arrays["genes"][i].copy(),
+                idx=int(arrays["idx"][i]),
+                config=self.config,
+            )
+            fitness = arrays["fitness"][i].tolist()
+            individual.fitness = tuple(fitness) if self._is_multiobjective else fitness
+            individual.violation = float(arrays["violation"][i])
+            individual.parents_idx = None if parents is None else tuple(parents)
+            individuals.append(individual)
+        if not self._is_multiobjective:
+            self.best = individuals.pop()
+        self.population = np.array(individuals, dtype=Individual)
+
+        self.generation = state["generation"]
+        self.stop_reason = state["stop_reason"]
+        self.history = [
+            {
+                name: tuple(value) if isinstance(value, list) else value
+                for name, value in record.items()
+            }
+            for record in state["history"]
+        ]
+        self._count_evaluations = state["evaluations"]
+        self._count_individuals = state["individuals"]
+        self._elapsed_time = state["elapsed_time"]
+        self._stagnant_generations = state["stagnant_generations"]
+        self._coefficient_variation = state["coefficient_variation"]
+        if self._mutation.adapt_every is not None:
+            self._mutation_rate = state["mutation_rate"]
+        self._random.set_state(state["random"])
+        self._is_started = True
+        self._is_resumed = self.stop_reason is None
 
     def _record_generation(self, generation: int):
         """
@@ -311,7 +489,7 @@ class Population:
         record = {
             "generation": generation,
             "evaluations": self._count_evaluations,
-            "elapsed_time": self._elapsed_time + monotonic() - self._start_time,
+            "elapsed_time": self._get_elapsed_time(),
             "best_fitness": best,
             "mean_fitness": mean,
             "worst_fitness": worst,

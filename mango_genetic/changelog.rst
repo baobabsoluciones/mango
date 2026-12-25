@@ -16,6 +16,7 @@ Added
 - Several objectives with NSGA-II: ``objective`` can have one value for each objective, and the solutions are in ``Population.pareto_front``
 - ``sbx`` crossover and ``polynomial`` mutation for the ``real`` encoding, with the classes ``SBX`` and ``Polynomial``
 - ``Population.history`` with the state of the population after each generation, and log messages controlled with the parameter ``log_interval``
+- ``backup`` parameter, ``Population.save`` and ``Population.load`` to save the state of the algorithm and resume it later
 - ``permutation`` encoding, with the crossovers ``ox`` and ``pmx`` and the mutations ``swap``, ``insertion`` and ``inversion``
 - ``avoid_duplicates`` parameter to discard the offspring with the same genes as another individual
 - ``seed`` parameter to reproduce the results without using the global random generators
