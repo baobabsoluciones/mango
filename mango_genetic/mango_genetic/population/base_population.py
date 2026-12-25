@@ -1,7 +1,7 @@
 from collections import Counter
 from math import sqrt
 from time import monotonic
-from typing import Iterable, Optional, Union
+from typing import Callable, Iterable, Optional, Union
 
 import numpy as np
 from mango_genetic.config import GeneticBaseConfig
@@ -28,6 +28,21 @@ class Population:
     :param initial_solutions: Genes of known solutions to include in the first
         population. The rest of the population is generated randomly
     :type initial_solutions: Iterable[numpy.ndarray], optional
+    :param crossover: Function that receives the genes of two parents and a random
+        generator, and returns the genes of one or more children. It is used instead of
+        the crossover of the configuration
+    :type crossover: Callable, optional
+    :param mutation: Function that receives the genes of an individual and a random
+        generator, and returns the new genes. It is used instead of the mutation of the
+        encoding, and called at most once for each child, with a probability equal to
+        the mutation rate
+    :type mutation: Callable, optional
+    :param repair: Function that receives the genes of an individual and returns valid
+        ones. It is applied to every solution before calculating its fitness
+    :type repair: Callable, optional
+
+    The random generator has the methods of ``numpy.random``. If the functions only use
+    that one, the results can be reproduced with a seed.
 
     After running, ``best`` has the best individual found and ``stop_reason`` tells why
     the algorithm stopped: ``max_generations``, ``time_limit``, ``stagnation`` or
@@ -39,6 +54,9 @@ class Population:
         config,
         evaluator,
         initial_solutions: Optional[Iterable[np.ndarray]] = None,
+        crossover: Optional[Callable] = None,
+        mutation: Optional[Callable] = None,
+        repair: Optional[Callable] = None,
     ):
         # General configuration
         self.config = config
@@ -74,12 +92,15 @@ class Population:
         self._rank_pressure = self.config("rank_pressure")
 
         # crossover params
-        self._crossover_type = self.config("crossover")
+        self._custom_crossover = crossover
+        self._crossover_type = "custom" if crossover else self.config("crossover")
         self._offspring_size = self.config("offspring_size") or self.population_size
         self._blend_expansion = self.config("blend_expansion")
         self._morphology_parents = self.config("morphology_parents")
 
         # mutation params
+        self._custom_mutation = mutation
+        self._custom_repair = repair
         self._mutation_type = self.config("mutation_control")
         self._mutation_rate = self.config("mutation_base_rate")
         self._coefficient_variation = None
@@ -113,7 +134,7 @@ class Population:
                 f"Encoding {self._encoding} not supported for crossover type {self._crossover_type}"
             )
 
-        if (self._encoding == "permutation") != (
+        if self._custom_crossover is None and (self._encoding == "permutation") != (
             self._crossover_type in PERMUTATION_CROSSOVER_METHODS
         ):
             raise ConfigurationError(
@@ -242,6 +263,7 @@ class Population:
 
         if len(self.population) == 0:
             self.init_population()
+            self._repair(self.population)
         if self.best is None:
             self.update_population()
             self.update_best()
@@ -261,6 +283,7 @@ class Population:
                 return
 
             self.mutate()
+            self._repair(self.offspring)
             self.update_population()
             previous_best = self.best
             self.update_best()
@@ -326,7 +349,7 @@ class Population:
             encoding that does not allow them, or is not a permutation when the
             encoding is permutation
         """
-        solutions = [np.array(genes, dtype=float) for genes in solutions]
+        solutions = list(solutions)
         if len(solutions) > self.population_size:
             raise ValueError(
                 f"There are {len(solutions)} initial solutions, but population_size "
@@ -336,32 +359,55 @@ class Population:
         min_value = self.config("gene_min_value")
         max_value = self.config("gene_max_value")
         for i, genes in enumerate(solutions):
-            if genes.shape != (self._gene_length,):
-                raise ValueError(
-                    f"Initial solution {i} has shape {genes.shape}, but it should "
-                    f"have {self._gene_length} genes"
-                )
-            if self._encoding == "permutation":
-                if not np.array_equal(np.sort(genes), np.arange(self._gene_length)):
-                    raise ValueError(
-                        f"Initial solution {i} is not a permutation of the values "
-                        f"from 0 to {self._gene_length - 1}"
-                    )
-                continue
-            if not np.all((genes >= min_value) & (genes <= max_value)):
+            genes = self._check_genes(f"Initial solution {i}", genes)
+            if self._encoding != "permutation" and not np.all(
+                (genes >= min_value) & (genes <= max_value)
+            ):
                 raise ValueError(
                     f"Initial solution {i} has genes out of the bounds "
                     f"[{min_value}, {max_value}]"
                 )
-            if self._encoding != "real" and np.any(genes != np.round(genes)):
-                raise ValueError(
-                    f"Initial solution {i} has decimals, which are not allowed with "
-                    f"encoding {self._encoding}"
-                )
+            solutions[i] = genes
+        return solutions
 
+    def _check_genes(self, name: str, genes: np.ndarray) -> np.ndarray:
+        """
+        Check that some genes created outside this class are valid for the encoding.
+
+        The bounds are not checked.
+
+        :param name: Origin of the genes, to use it in the error messages
+        :type name: str
+        :param genes: Genes to check
+        :type genes: numpy.ndarray
+        :return: Copy of the genes as an array with the type of the encoding
+        :rtype: numpy.ndarray
+        :raises ValueError: If there is a wrong number of genes, any of them is not a
+            finite number, there are decimals in an encoding that does not allow them,
+            or they are not a permutation when the encoding is permutation
+        """
+        genes = np.array(genes, dtype=float)
+        if genes.shape != (self._gene_length,):
+            raise ValueError(
+                f"{name} has shape {genes.shape}, but it should have "
+                f"{self._gene_length} genes"
+            )
+        if not np.isfinite(genes).all():
+            raise ValueError(f"{name} has genes that are not finite numbers")
         if self._encoding == "real":
-            return solutions
-        return [genes.astype(int) for genes in solutions]
+            return genes
+        if self._encoding == "permutation":
+            if not np.array_equal(np.sort(genes), np.arange(self._gene_length)):
+                raise ValueError(
+                    f"{name} is not a permutation of the values from 0 to "
+                    f"{self._gene_length - 1}"
+                )
+        elif np.any(genes != np.round(genes)):
+            raise ValueError(
+                f"{name} has decimals, which are not allowed with encoding "
+                f"{self._encoding}"
+            )
+        return genes.astype(int)
 
     def selection(self):
         """
@@ -416,10 +462,15 @@ class Population:
         - OX: Order crossover (permutation encoding only)
         - PMX: Partially mapped crossover (permutation encoding only)
         - Morphology: Morphological crossover (not implemented)
+
+        If a crossover function was given when creating the population, it is used
+        instead.
         """
         self.offspring = list(self.offspring)
 
-        if self._crossover_type == "one-split":
+        if self._custom_crossover is not None:
+            self._function_crossover()
+        elif self._crossover_type == "one-split":
             self._one_split_crossover()
         elif self._crossover_type == "two-split":
             self._two_split_crossover()
@@ -1044,6 +1095,28 @@ class Population:
         """
         raise NotImplementedError("Morphology crossover not implemented")
 
+    def _function_crossover(self):
+        """
+        Create the offspring with the crossover function given by the user.
+
+        :raises ValueError: If the function returns no children, or any of them is not
+            valid for the encoding
+        """
+        while len(self.offspring) < self._offspring_size:
+            p1, p2 = self._select_parents()
+            children = self._custom_crossover(
+                p1.genes.copy(), p2.genes.copy(), self._random.numpy
+            )
+            if isinstance(children, np.ndarray) and children.ndim == 1:
+                children = [children]
+            children = [] if children is None else list(children)
+            if not children:
+                raise ValueError("The crossover function should return the children")
+
+            for genes in children:
+                genes = self._check_genes("A child of the crossover function", genes)
+                self._add_offspring(genes, p1, p2)
+
     def _add_offspring(self, genes: np.array, *parents: tuple):
         """
         Add a new offspring individual to the offspring array.
@@ -1084,10 +1157,48 @@ class Population:
         Apply base mutation to all offspring individuals.
 
         Applies mutation to each offspring individual using the configured
-        mutation rate, which can be static, gene-based, or population-based.
+        mutation rate, which can be static, gene-based, or population-based. If a
+        mutation function was given when creating the population, it is used instead of
+        the mutation of the encoding.
         """
+        if self._custom_mutation is not None:
+            self._function_mutation()
+            return
+
         for ind in self.offspring:
             ind.mutate(mutation_prob=self._mutation_rate, random_source=self._random)
+
+    def _function_mutation(self):
+        """
+        Mutate the offspring with the mutation function given by the user.
+
+        :raises ValueError: If the function returns genes that are not valid for the
+            encoding
+        """
+        generator = self._random.numpy
+        for ind in self.offspring:
+            if generator.random_sample() < self._mutation_rate:
+                ind.genes = self._check_genes(
+                    "The result of the mutation function",
+                    self._custom_mutation(ind.genes.copy(), generator),
+                )
+
+    def _repair(self, individuals: Iterable[Individual]):
+        """
+        Repair some individuals with the function given by the user, if there is one.
+
+        :param individuals: Individuals to repair
+        :type individuals: Iterable[Individual]
+        :raises ValueError: If the function returns genes that are not valid for the
+            encoding
+        """
+        if self._custom_repair is None:
+            return
+        for ind in individuals:
+            ind.genes = self._check_genes(
+                "The result of the repair function",
+                self._custom_repair(ind.genes.copy()),
+            )
 
     def _adaptative_mutation(self):
         """

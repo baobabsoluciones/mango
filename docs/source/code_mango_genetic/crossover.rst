@@ -230,6 +230,11 @@ It mostly preserves the position of the genes, so it is usually a good choice wh
 
 This crossover process is implemented in the method: :meth:`pmx_crossover<mango_genetic.population.Population._pmx_crossover>`.
 
+Custom crossover
+~~~~~~~~~~~~~~~~
+
+Any other crossover can be used by giving a function when creating the population. See :doc:`usage` for more information.
+
 Morphology crossover
 ~~~~~~~~~~~~~~~~~~~~
 

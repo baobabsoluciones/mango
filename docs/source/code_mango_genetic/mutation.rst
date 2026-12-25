@@ -52,3 +52,8 @@ When the value of this coefficient decreases then the mutation rate is increased
 The parameter :attr:`generation_adaptative` controls after how many generations the mutation rate has to be modified based on the state of the coefficient.
 
 That way we can control how the exploration and exploitation is done in the search space.
+
+Custom mutation
+===============
+
+Any other mutation can be used by giving a function when creating the population. It is called with a probability equal to the mutation rate, so it works with all the controls above. See :doc:`usage` for more information.
