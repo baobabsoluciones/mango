@@ -1,13 +1,16 @@
 import logging
 import os
+import tempfile
 import time
+from pathlib import Path
 from unittest import TestCase
 
 import numpy as np
 
-from mango_genetic.config import Uniform
+from mango_genetic.config import Backup, Blend, Uniform
 from mango_genetic.population import Islands, Population
 from mango_genetic.problem import Problem
+from mango_genetic.tests.test_backup import get_state
 from mango_genetic.tests.test_operators import build_config, sphere
 
 
@@ -34,7 +37,7 @@ def slow_sphere(genes):
 
 
 def build_islands(evaluator=sphere, solutions=None, **changes):
-    options = {"number": 3, "interval": 5, "migrants": 2}
+    options = {"number": 3, "interval": 5, "migrants": 2, "changes": None}
     for name in options:
         options[name] = changes.pop(name, options[name])
     config = build_config(**{"seed": 1, **changes})
@@ -177,6 +180,172 @@ class TestIslands(TestCase):
         self.assertEqual(islands.best.fitness, 10 + 9 + 8)
 
 
+class TestDifferentIslands(TestCase):
+    CHANGES = [
+        {},
+        {"crossover": Blend(expansion=0.3), "replacement": "only-offspring"},
+        {"mutation": Uniform(rate=0.5, adapt_every=2), "population_size": 8},
+    ]
+
+    def test_each_island_has_its_configuration(self):
+        islands = build_islands(changes=self.CHANGES, number=None)
+        first, second, third = [island.config for island in islands.populations]
+        self.assertEqual(first.crossover.type, "mask")
+        self.assertEqual(second.crossover.type, "blend")
+        self.assertEqual(second.replacement, "only-offspring")
+        self.assertFalse(second.avoid_duplicates)
+        self.assertTrue(third.avoid_duplicates)
+        self.assertEqual(third.mutation.adapt_every, 2)
+        self.assertEqual([i.population_size for i in islands.populations], [20, 20, 8])
+        self.assertEqual(len({c.seed for c in [first, second, third]}), 3)
+
+    def test_each_island_evolves_with_its_configuration(self):
+        islands = run_islands(changes=self.CHANGES, interval=20)
+        for island, changes in zip(islands.populations, self.CHANGES):
+            config = build_config(**{"seed": island.config.seed, **changes})
+            alone = Population(config, sphere)
+            alone.run()
+            np.testing.assert_array_equal(get_genes(alone), get_genes(island))
+
+    def test_result_does_not_depend_on_the_number_of_processes(self):
+        one, other = [run_islands(changes=self.CHANGES, workers=w) for w in [1, 2]]
+        for first, second in zip(one.populations, other.populations):
+            np.testing.assert_array_equal(get_genes(first), get_genes(second))
+        self.assertEqual([len(i.population) for i in one.populations], [20, 20, 8])
+
+    def test_same_changes_as_the_configuration(self):
+        one = run_islands()
+        other = run_islands(changes=[{"crossover": "mask"}] * 3)
+        for first, second in zip(one.populations, other.populations):
+            np.testing.assert_array_equal(get_genes(first), get_genes(second))
+
+    def test_initial_solutions_fill_all_the_islands(self):
+        solutions = [[value / 10] * 10 for value in range(48)]
+        islands = run_islands(
+            solutions=solutions, changes=self.CHANGES, max_generations=0
+        )
+        genes = [get_genes(island)[:, 0] for island in islands.populations]
+        np.testing.assert_allclose(np.sort(np.concatenate(genes)), np.arange(48) / 10)
+        np.testing.assert_allclose(genes[2], np.arange(2, 26, 3) / 10)
+
+
+class TestIslandsBackup(TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name) / "islands.npz"
+
+    def assert_same_state(self, one, other):
+        self.assertEqual(
+            [get_state(island) for island in one.populations],
+            [get_state(island) for island in other.populations],
+        )
+        for name in ["generation", "stop_reason", "reference_point"]:
+            self.assertEqual(getattr(one, name), getattr(other, name))
+        for islands in [one, other]:
+            times = [record["elapsed_time"] for record in islands.history]
+            self.assertEqual(times, sorted(times))
+        self.assertEqual(
+            [{**record, "elapsed_time": 0} for record in one.history],
+            [{**record, "elapsed_time": 0} for record in other.history],
+        )
+        if one.best is None:
+            self.assertIsNone(other.best)
+        else:
+            self.assertEqual(one.best.fitness, other.best.fitness)
+            np.testing.assert_array_equal(one.best.genes, other.best.genes)
+
+    def test_result_is_the_same_as_without_interruption(self):
+        different = TestDifferentIslands.CHANGES
+        for name, evaluator, params in [
+            ("one process", sphere, {}),
+            ("two processes", sphere, {"workers": 2}),
+            ("stagnation", sphere, {"max_stagnation": 15, "max_generations": 500}),
+            ("evaluations", sphere, {"max_evaluations": 900}),
+            ("objectives", two_objectives, {"objective": ("min", "min")}),
+            ("constraints", Knapsack(), {"encoding": "binary", "objective": "max"}),
+            ("different", sphere, {"changes": different}),
+        ]:
+            with self.subTest(name):
+                expected = run_islands(evaluator, **params)
+
+                def stop(islands):
+                    if islands.generation == 15:
+                        raise KeyboardInterrupt
+
+                backup = Backup(path=self.path, interval=1)
+                stopped = build_islands(
+                    evaluator, backup=backup, on_generation=stop, **params
+                )
+                self.assertRaises(KeyboardInterrupt, stopped.run)
+                changes = params.pop("changes", None)
+                config = build_config(**{"seed": 1, **params})
+                resumed = Islands.load(self.path, config, evaluator, changes=changes)
+                self.assertEqual(resumed.generation, 10)
+                self.assertEqual(resumed.migrants, 2)
+                resumed.run()
+                self.assert_same_state(resumed, expected)
+
+    def test_save_before_the_exchange(self):
+        def save(islands):
+            if islands.generation == generation:
+                islands.save(self.path)
+
+        for generation in [10, 20]:
+            with self.subTest(generation=generation):
+                expected = run_islands(on_generation=save)
+                config = build_config(seed=1)
+                resumed = Islands.load(self.path, config, sphere)
+                resumed.run()
+                self.assert_same_state(resumed, expected)
+
+    def test_continue_after_the_end(self):
+        islands = run_islands(backup=self.path)
+        resumed = Islands.load(self.path, build_config(seed=1), sphere)
+        self.assert_same_state(resumed, islands)
+        for one in [islands, resumed]:
+            one.continue_running(10)
+        self.assertEqual(resumed.generation, 30)
+        self.assert_same_state(resumed, islands)
+
+    def test_interval_of_the_backup(self):
+        saved = []
+
+        class Recorder(Islands):
+            def save(self, path):
+                saved.append(self.generation)
+                super().save(path)
+
+        for interval, expected in [(1, [5, 10, 15, 20]), (8, [10, 20]), (50, [20])]:
+            with self.subTest(interval=interval):
+                saved.clear()
+                backup = Backup(path=self.path, interval=interval)
+                config = build_config(seed=1, backup=backup)
+                Recorder(config, sphere, number=2, interval=5).run()
+                self.assertEqual(saved, expected)
+
+    def test_interval_and_migrants_can_change(self):
+        run_islands(backup=self.path)
+        islands = Islands.load(
+            self.path, build_config(), sphere, interval=7, migrants=3
+        )
+        self.assertEqual((islands.interval, islands.migrants), (7, 3))
+
+    def test_wrong_files_are_rejected(self):
+        islands = build_islands()
+        self.assertRaises(ValueError, islands.save, self.path)
+        islands.run()
+        islands.save(self.path)
+        config = build_config()
+        self.assertRaises(ValueError, Population.load, self.path, config, sphere)
+        for changes in [[{}] * 2, [{}, {}, {"population_size": 30}]]:
+            with self.subTest(changes=changes):
+                with self.assertRaises(ValueError):
+                    Islands.load(self.path, config, sphere, changes=changes)
+        islands.populations[0].save(self.path)
+        self.assertRaises(ValueError, Islands.load, self.path, config, sphere)
+
+
 class TestIslandsRun(TestCase):
     def test_max_generations(self):
         islands = run_islands(max_generations=12, crossover="blend")
@@ -254,7 +423,15 @@ class TestIslandsRun(TestCase):
             {"interval": 0},
             {"migrants": 0},
             {"migrants": 11},
-            {"backup": "backup.npz"},
+            {"solutions": [[0] * 10] * 61},
+            {"changes": []},
+            {"changes": [{}]},
+            {"changes": [{}, {}], "number": 3},
+            {"changes": [{}, {}, {"seed": 3}]},
+            {"changes": [{}, {}, {"objective": "max"}]},
+            {"changes": [{}, {}, {"unknown": 1}]},
+            {"changes": [{}, {}, {"crossover": "ox"}]},
+            {"changes": [{}, {}, {"population_size": 3}]},
             {"solutions": [[0] * 9]},
         ]:
             with self.subTest(**changes):

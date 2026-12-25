@@ -477,4 +477,22 @@ There are some things to take into account when using islands:
 - ``max_stagnation`` takes into account the best solution of all the islands, and it is checked after each exchange.
 - ``max_evaluations`` is the total of all the islands. ``on_generation`` is called after each exchange, and it receives the islands.
 - With several objectives, the solutions are in :attr:`pareto_front`. The hypervolume of all the islands together is in the history of the islands, and it is the one used by ``max_stagnation``.
-- The parameter ``backup`` can not be used.
+- With ``backup``, the state of all the islands is saved in one file, after the exchange. To resume, use :meth:`Islands.load<mango_genetic.population.Islands.load>` in the same way as with a population.
+
+The best operators depend on the problem, and it is not easy to know them before. With ``changes``, each island can have other ones. It has a dictionary for each island, with the parameters that are different from the configuration:
+
+.. code-block:: python
+
+    changes = [
+        {},
+        {"crossover": "blend"},
+        {"mutation": Polynomial(rate=0.2, eta=50)},
+        {"crossover": "mask", "population_size": 100},
+    ]
+    islands = Islands(config, sphere, changes=changes)
+    islands.run()
+
+    for island in islands.populations:
+        print(island.config.crossover, island.best.fitness)
+
+The good solutions of one island reach the others with the exchanges, so the result does not depend so much on one choice. Usually it is close to the best operators, but not better than using them in all the islands if they are known. The operators, including ``replacement`` and ``local_search``, ``population_size``, ``offspring_size``, ``avoid_duplicates`` and ``cache_size`` can be different. The other parameters are the same for all the islands, because the solutions have to be valid in any of them.

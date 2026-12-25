@@ -646,6 +646,10 @@ class Population:
             >>> population.run()
         """
         state, arrays = read_backup(path)
+        if "islands" in state:
+            raise ValueError(
+                f"{path} is the backup of several islands. Use Islands.load"
+            )
         population = cls(config, evaluator)
         population._restore(state, arrays)
         return population

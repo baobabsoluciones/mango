@@ -19,7 +19,7 @@ Added
 - ``Population.history`` with the state of the population after each generation, and log messages controlled with the parameter ``log_interval``
 - ``backup`` parameter, ``Population.save`` and ``Population.load`` to save the state of the algorithm and resume it later
 - ``sigma_xi`` and ``sigma_eta`` parameters of the ``gaussian`` crossover
-- ``Islands``, to evolve several populations in parallel that exchange their best individuals
+- ``Islands``, to evolve several populations in parallel that exchange their best individuals. Each one can have different operators, and they can be saved and resumed
 - ``categorical`` encoding, for options without any order, and ``mixed`` encoding, for genes of different types
 - ``permutation`` encoding, with the crossovers ``ox`` and ``pmx`` and the mutations ``swap``, ``insertion`` and ``inversion``
 - ``uobx`` and ``edge-recombination`` crossovers for permutations, and ``auto`` crossover and mutation, which use more often the operators that work better in each problem
