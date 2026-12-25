@@ -1,10 +1,12 @@
 import os
+import time
 from unittest import TestCase
 
 import numpy as np
 
 from mango_genetic.population import Population
 from mango_genetic.problem import Problem
+from mango_genetic.shared.evaluation import FitnessEvaluator
 from mango_genetic.tests.test_operators import build_config, sphere
 
 
@@ -35,6 +37,11 @@ class WrongBatchSphere(ScaledSphere):
 class ProcessId(Problem):
     def calculate_fitness(self, x):
         return os.getpid()
+
+
+def slow_sphere(genes):
+    time.sleep(0.02)
+    return sphere(genes)
 
 
 def fail(genes):
@@ -114,3 +121,46 @@ class TestEvaluation(TestCase):
 
     def test_invalid_workers_are_rejected(self):
         self.assertRaises(ValueError, build_config, workers=0)
+
+
+class TestChunks(TestCase):
+    def get_chunk_sizes(self, evaluator, numbers, workers=2):
+        """Evaluate several times and get the sizes of the chunks of each one."""
+        sizes = []
+        with FitnessEvaluator(evaluator, workers) as fitness_evaluator:
+            original = fitness_evaluator._map
+
+            def record(function, items, deadline):
+                sizes.append([len(item) for item in items])
+                return original(function, items, deadline)
+
+            fitness_evaluator._map = record
+            for number in numbers:
+                genes = [np.full(3, float(i)) for i in range(number)]
+                fitness = [value for value, _, _ in fitness_evaluator(genes)]
+                self.assertEqual(fitness, [3 * i**2 for i in range(number)])
+        return sizes
+
+    def test_slow_solutions_are_sent_one_by_one(self):
+        sizes = self.get_chunk_sizes(slow_sphere, [20, 30])
+        self.assertEqual(sizes, [[1] * 20, [1] * 30])
+
+    def test_fast_solutions_are_sent_together(self):
+        first, second = self.get_chunk_sizes(sphere, [160, 160])
+        self.assertEqual(first, [1] * 160)
+        self.assertGreater(second[0], 1)
+
+    def test_big_populations_are_never_sent_one_by_one_without_knowing_the_time(self):
+        sizes = self.get_chunk_sizes(sphere, [2000])
+        self.assertEqual(sizes, [[10] * 200])
+
+    def test_batches_are_always_sent_together(self):
+        sizes = self.get_chunk_sizes(BatchSphere(1), [16, 16])
+        self.assertEqual(sizes, [[2] * 8] * 2)
+
+    def test_size_depends_on_the_time(self):
+        for seconds, expected in [(0.0, 25), (1e-5, 25), (1e-3, 10), (4e-3, 3), (1, 1)]:
+            with self.subTest(seconds=seconds):
+                evaluator = FitnessEvaluator(sphere, workers=2)
+                evaluator._seconds_per_solution = seconds
+                self.assertEqual(evaluator._get_chunk_size(200), expected)

@@ -31,7 +31,7 @@ Added
 - ``on_generation`` parameter, a function called after each generation, and the method ``cancel`` to stop the algorithm
 - The evaluator can return an ``Evaluation`` with more information about the solution, which is in the attribute ``data`` of the individual
 - ``stop_reason`` attribute with the condition that stopped the algorithm
-- ``workers`` parameter to calculate the fitness in several processes
+- ``workers`` parameter to calculate the fitness in several processes. The slow solutions are sent one by one, and the fast ones in groups
 - ``Problem.calculate_fitness_batch`` to calculate the fitness of all the individuals in one call
 - ``initial_solutions`` argument in ``Population`` to start from known solutions
 
