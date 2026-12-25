@@ -13,30 +13,59 @@ _worker_local_search = None
 
 def evaluate(evaluator: Union[Callable, Problem], genes: List[np.ndarray]) -> list:
     """
-    Calculate the fitness of several solutions in the current process.
+    Calculate the fitness and the violation of several solutions in this process.
 
-    If the evaluator is a Problem that implements calculate_fitness_batch, all the
-    solutions are evaluated in one call. If not, they are evaluated one by one.
+    If the evaluator is a Problem that implements the batch methods, all the solutions
+    are evaluated in one call. If not, they are evaluated one by one. The violation is
+    0 if the evaluator does not have constraints.
 
     :param evaluator: Function or Problem that calculates the fitness
     :type evaluator: Union[Callable, Problem]
     :param genes: Genes of each solution
     :type genes: List[numpy.ndarray]
-    :return: Fitness of each solution, in the same order
+    :return: Tuple with the fitness and the violation of each solution, in the same order
     :rtype: list
-    :raises ValueError: If calculate_fitness_batch does not return one value for each
-        solution
+    :raises ValueError: If a batch method does not return one value for each solution, or
+        a violation is not a number
     """
-    if not (isinstance(evaluator, Problem) and evaluator.has_batch_fitness()):
-        return [evaluator(solution) for solution in genes]
+    is_problem = isinstance(evaluator, Problem)
 
-    fitness = np.asarray(evaluator.calculate_fitness_batch(np.array(genes)))
-    if fitness.shape != (len(genes),):
+    if is_problem and evaluator.has_batch_fitness():
+        fitness = _evaluate_batch(evaluator.calculate_fitness_batch, genes)
+    else:
+        fitness = [evaluator(solution) for solution in genes]
+
+    if not (is_problem and evaluator.has_violation()):
+        return [(value, 0.0) for value in fitness]
+
+    if evaluator.has_batch_violation():
+        violation = _evaluate_batch(evaluator.calculate_violation_batch, genes)
+    else:
+        violation = [evaluator.calculate_violation(solution) for solution in genes]
+    if np.isnan(violation).any():
+        raise ValueError("The violation of the constraints should be a number")
+    return [(value, max(0.0, float(v))) for value, v in zip(fitness, violation)]
+
+
+def _evaluate_batch(method: Callable, genes: List[np.ndarray]) -> list:
+    """
+    Evaluate several solutions with one of the batch methods of a Problem.
+
+    :param method: Method that receives a matrix with one solution in each row
+    :type method: Callable
+    :param genes: Genes of each solution
+    :type genes: List[numpy.ndarray]
+    :return: Value of each solution
+    :rtype: list
+    :raises ValueError: If the method does not return one value for each solution
+    """
+    values = np.asarray(method(np.array(genes)))
+    if values.shape != (len(genes),):
         raise ValueError(
-            f"calculate_fitness_batch should return an array of shape ({len(genes)},), "
-            f"but its shape is {fitness.shape}"
+            f"{method.__name__} should return an array of shape ({len(genes)},), "
+            f"but its shape is {values.shape}"
         )
-    return fitness.tolist()
+    return values.tolist()
 
 
 def _start_worker(
@@ -57,11 +86,11 @@ def _start_worker(
 
 def _evaluate_in_worker(genes: List[np.ndarray]) -> list:
     """
-    Calculate the fitness of several solutions with the evaluator of the worker.
+    Evaluate several solutions with the evaluator of the worker.
 
     :param genes: Genes of each solution
     :type genes: List[numpy.ndarray]
-    :return: Fitness of each solution, in the same order
+    :return: Tuple with the fitness and the violation of each solution, in the same order
     :rtype: list
     """
     return evaluate(_worker_evaluator, genes)
@@ -121,11 +150,12 @@ class FitnessEvaluator:
 
     def __call__(self, genes: List[np.ndarray]) -> list:
         """
-        Calculate the fitness of several solutions.
+        Calculate the fitness and the violation of several solutions.
 
         :param genes: Genes of each solution
         :type genes: List[numpy.ndarray]
-        :return: Fitness of each solution, in the same order
+        :return: Tuple with the fitness and the violation of each solution, in the same
+            order
         :rtype: list
         """
         if len(genes) == 0:
@@ -136,9 +166,9 @@ class FitnessEvaluator:
         size = -(-len(genes) // (self._workers * CHUNKS_PER_WORKER))
         chunks = [genes[i : i + size] for i in range(0, len(genes), size)]
         return [
-            fitness
+            result
             for chunk in self._executor.map(_evaluate_in_worker, chunks)
-            for fitness in chunk
+            for result in chunk
         ]
 
     def improve(self, genes: List[np.ndarray]) -> list:

@@ -68,6 +68,66 @@ class Problem(ABC):
         """
         return np.array([self.calculate_fitness(solution) for solution in x])
 
+    def calculate_violation(self, x: np.array) -> float:
+        """
+        Calculate how much a solution violates the constraints of the problem.
+
+        Implementing this method in a subclass is optional. When it is implemented, the
+        genetic algorithm prefers any feasible solution to an infeasible one, the
+        lowest violation between two infeasible solutions, and the best fitness between
+        two feasible ones. The fitness does not need any penalty.
+
+        :param x: Solution vector to evaluate
+        :type x: numpy.ndarray
+        :return: Total violation of the constraints. The solution is feasible if it is 0
+            or less
+        :rtype: float
+
+        Example:
+            >>> class Knapsack(Problem):
+            ...     def calculate_fitness(self, x):
+            ...         return x @ values
+            ...
+            ...     def calculate_violation(self, x):
+            ...         return max(0, x @ weights - capacity)
+        """
+        return 0.0
+
+    def calculate_violation_batch(self, x: np.array) -> np.array:
+        """
+        Calculate the violation of the constraints of several solutions at once.
+
+        Implementing this method in a subclass is optional. When it is implemented the
+        genetic algorithm uses it instead of calculate_violation.
+
+        :param x: Matrix with one solution in each row
+        :type x: numpy.ndarray
+        :return: Total violation of each solution
+        :rtype: numpy.ndarray
+        """
+        return np.array([self.calculate_violation(solution) for solution in x])
+
+    def has_violation(self) -> bool:
+        """
+        Check if the subclass has constraints.
+
+        :return: True if calculate_violation or calculate_violation_batch are
+            implemented, False otherwise
+        :rtype: bool
+        """
+        method = type(self).calculate_violation
+        return method is not Problem.calculate_violation or self.has_batch_violation()
+
+    def has_batch_violation(self) -> bool:
+        """
+        Check if the subclass implements calculate_violation_batch.
+
+        :return: True if the method is implemented, False otherwise
+        :rtype: bool
+        """
+        method = type(self).calculate_violation_batch
+        return method is not Problem.calculate_violation_batch
+
     def has_batch_fitness(self) -> bool:
         """
         Check if the subclass implements calculate_fitness_batch.
