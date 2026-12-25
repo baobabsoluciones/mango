@@ -6,7 +6,7 @@ The following conditions will cause the algorithm to stop:
 - ``max_generations``: the maximum number of generations set up by the configuration (:attr:`max_generations`) is reached.
 - ``time_limit``: the run takes longer than :attr:`time_limit` seconds. It is checked between generations, so the total time can exceed the limit by the duration of one generation. It is only active if it is set.
 - ``stagnation``: the best solution does not improve during :attr:`max_stagnation` generations in a row. It is only active if it is set.
-- ``diversity``: all the individuals, or all but one, have the same fitness value, or it is not possible to select parents with different genes.
+- ``diversity``: all the individuals, or all but one, have the same fitness value, or it is not possible to select parents with different genes. With :attr:`avoid_duplicates` the fitness values are not checked, as the individuals are always different.
 
 When the algorithm stops, the name of the condition is available in :attr:`stop_reason` and the best individual in :attr:`best`:
 

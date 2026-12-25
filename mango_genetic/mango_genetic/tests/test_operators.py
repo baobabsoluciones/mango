@@ -39,7 +39,7 @@ def sphere(genes):
 
 
 OPTIONAL_PARAMETERS = {
-    "main": ["seed", "time_limit", "max_stagnation", "workers"],
+    "main": ["seed", "time_limit", "max_stagnation", "workers", "avoid_duplicates"],
     "crossover": ["offspring_size"],
     "mutation": ["permutation_mutation"],
 }
@@ -263,6 +263,62 @@ class TestReplacement(SeededTestCase):
 
     def test_only_offspring_with_few_offspring_is_rejected(self):
         config = build_config(replacement="only-offspring", offspring_size=10)
+        self.assertRaises(ConfigurationError, Population, config, sphere)
+
+
+class TestAvoidDuplicates(SeededTestCase):
+    def test_no_duplicates_in_the_population(self):
+        for replacement in ["elitist", "elitist-stochastic", "random"]:
+            for encoding, crossover in [
+                ("real", "mask"),
+                ("integer", "one-split"),
+                ("permutation", "ox"),
+            ]:
+                with self.subTest(replacement=replacement, encoding=encoding):
+                    config = build_config(
+                        avoid_duplicates=True,
+                        replacement=replacement,
+                        encoding=encoding,
+                        crossover=crossover,
+                    )
+                    population = Population(
+                        config, lambda genes: float(genes @ np.arange(10))
+                    )
+                    population.run()
+                    genes = np.array([ind.genes for ind in population.population])
+                    self.assertEqual(genes.shape, (20, 10))
+                    self.assertEqual(len(np.unique(genes, axis=0)), 20)
+
+    def test_duplicates_are_kept_by_default(self):
+        population = Population(build_config(max_generations=100), sphere)
+        population.run()
+        genes = np.array([ind.genes for ind in population.population])
+        self.assertLess(len(np.unique(genes, axis=0)), 20)
+
+    def test_all_the_offspring_are_duplicates(self):
+        population = build_population(range(1, 6), avoid_duplicates=True)
+        before = [ind.idx for ind in population.population]
+        population.offspring = np.array(
+            [ind.copy() for ind in population.population], dtype=Individual
+        )
+        for ind in population.offspring:
+            ind.fitness = 1.0
+        population.replace()
+        self.assertEqual([ind.idx for ind in population.population], before)
+
+    def test_equal_fitness_does_not_stop_the_run(self):
+        for avoid_duplicates, reason in [
+            (False, "diversity"),
+            (True, "max_generations"),
+        ]:
+            with self.subTest(avoid_duplicates=avoid_duplicates):
+                config = build_config(avoid_duplicates=avoid_duplicates)
+                population = Population(config, lambda genes: 1.0)
+                population.run()
+                self.assertEqual(population.stop_reason, reason)
+
+    def test_only_offspring_is_rejected(self):
+        config = build_config(replacement="only-offspring", avoid_duplicates=True)
         self.assertRaises(ConfigurationError, Population, config, sphere)
 
 

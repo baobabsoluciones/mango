@@ -101,6 +101,7 @@ class Population:
 
         # replacement params
         self._replacement_type = self.config("replacement")
+        self._avoid_duplicates = self.config("avoid_duplicates", False)
 
         if self._encoding != "real" and self._crossover_type in [
             "blend",
@@ -137,6 +138,12 @@ class Population:
             raise ConfigurationError(
                 f"Crossover type {self._crossover_type} needs at least {min_gene_length} "
                 f"genes, but gene_length is {self._gene_length}"
+            )
+
+        if self._replacement_type == "only-offspring" and self._avoid_duplicates:
+            raise ConfigurationError(
+                "avoid_duplicates can not be used with replacement type only-offspring, "
+                "as there may not be enough different offspring"
             )
 
         if (
@@ -467,7 +474,8 @@ class Population:
 
         Determines which individuals from the current population and offspring
         will survive to the next generation based on the configured replacement
-        strategy.
+        strategy. With avoid_duplicates, the offspring with the same genes as another
+        individual are discarded before.
 
         Supported replacement methods:
         - Random: Random selection from population and offspring
@@ -475,6 +483,9 @@ class Population:
         - Elitist: Keep best individuals from combined population
         - Elitist-stochastic: Probabilistic selection based on fitness
         """
+        if self._avoid_duplicates:
+            self._discard_duplicates()
+
         if self._replacement_type == "random":
             self._random_replacement()
         elif self._replacement_type == "only-offspring":
@@ -520,12 +531,15 @@ class Population:
         value distribution in the population, and for stagnation, if max_stagnation
         is set. The reason is stored in stop_reason.
 
+        The fitness diversity is not checked with avoid_duplicates, because then the
+        individuals have different genes even if their fitness is the same.
+
         :return: True if the algorithm has to stop, False otherwise
         :rtype: bool
         """
         fitness_diversity = Counter([ind.fitness for ind in self.population])
         most_common = fitness_diversity.most_common(1)[0][1]
-        if most_common >= self.population_size - 1:
+        if not self._avoid_duplicates and most_common >= self.population_size - 1:
             self.stop_reason = "diversity"
             return True
 
@@ -1147,6 +1161,22 @@ class Population:
     # -------------------
     # Replacement
     # -------------------
+    def _discard_duplicates(self):
+        """
+        Discard the offspring with the same genes as another individual.
+
+        They are compared with the current population and with the other offspring, of
+        which the first one is kept.
+        """
+        known_genes = {ind.genes.tobytes() for ind in self.population}
+        different = []
+        for ind in self.offspring:
+            genes = ind.genes.tobytes()
+            if genes not in known_genes:
+                known_genes.add(genes)
+                different.append(ind)
+        self.offspring = np.array(different, dtype=Individual)
+
     def _random_replacement(self):
         """
         Implement random replacement strategy.
