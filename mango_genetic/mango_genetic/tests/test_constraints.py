@@ -1,10 +1,12 @@
+import tempfile
 from itertools import product
+from pathlib import Path
 from unittest import TestCase
 
 import numpy as np
 
 from mango_genetic.config import Elitism, Tournament
-from mango_genetic.population import Population
+from mango_genetic.population import Islands, Population
 from mango_genetic.problem import Problem
 from mango_genetic.tests.test_operators import (
     build_config,
@@ -223,3 +225,78 @@ class TestConstraints(TestCase):
         ]:
             with self.subTest(problem=type(problem).__name__):
                 self.assertRaises(ValueError, run_knapsack, problem)
+
+
+class NamedKnapsack(Knapsack):
+    def calculate_violation(self, x):
+        return {"weight": x @ WEIGHTS - self.capacity, "size": x.sum() - 4}
+
+
+class BatchNamedKnapsack(NamedKnapsack):
+    def calculate_violation(self, x):
+        raise AssertionError("The solutions should be evaluated in a batch")
+
+    def calculate_violation_batch(self, x):
+        return {"weight": x @ WEIGHTS - self.capacity, "size": x.sum(axis=1) - 4}
+
+
+class WrongNamedKnapsack(Knapsack):
+    def calculate_violation(self, x):
+        return {"weight": 1, "size": float("nan")}
+
+
+class TestNamedConstraints(TestCase):
+    def test_violation_of_each_constraint(self):
+        for problem in [NamedKnapsack(), BatchNamedKnapsack()]:
+            for workers in [1, 2]:
+                with self.subTest(problem=type(problem).__name__, workers=workers):
+                    population = run_knapsack(
+                        problem, max_generations=0, workers=workers
+                    )
+                    for ind in population.population:
+                        expected = {
+                            "weight": max(0, ind.genes @ WEIGHTS - CAPACITY),
+                            "size": max(0, ind.genes.sum() - 4),
+                        }
+                        self.assertEqual(ind.violations, expected)
+                        self.assertEqual(ind.violation, sum(expected.values()))
+                    self.assertEqual(
+                        population.history[0]["violated"],
+                        {
+                            name: np.mean(
+                                [i.violations[name] > 0 for i in population.population]
+                            )
+                            for name in ["weight", "size"]
+                        },
+                    )
+
+    def test_optimal_solution_is_found(self):
+        solutions = np.array(list(product([0, 1], repeat=10)))
+        is_valid = (solutions @ WEIGHTS <= CAPACITY) & (solutions.sum(axis=1) <= 4)
+        population = run_knapsack(NamedKnapsack())
+        self.assertEqual(population.best.fitness, (solutions @ VALUES)[is_valid].max())
+        self.assertEqual(population.best.violations, {"weight": 0, "size": 0})
+
+    def test_constraints_without_names(self):
+        population = run_knapsack(max_generations=1)
+        self.assertIsNone(population.best.violations)
+        self.assertNotIn("violated", population.history[-1])
+
+    def test_values_that_are_not_numbers_are_rejected(self):
+        self.assertRaises(ValueError, run_knapsack, WrongNamedKnapsack())
+
+    def test_backup_and_islands(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "backup.npz"
+            population = run_knapsack(NamedKnapsack(), max_generations=2)
+            population.save(path)
+            resumed = Population.load(path, population.config, NamedKnapsack())
+            for one in [population, resumed]:
+                one.continue_running(3)
+        for one, other in zip(population.population, resumed.population):
+            self.assertEqual(one.violations, other.violations)
+        islands = Islands(population.config, NamedKnapsack(), number=2, interval=1)
+        islands.run()
+        for island in islands.populations:
+            for ind in island.population:
+                self.assertEqual(sum(ind.violations.values()), ind.violation)

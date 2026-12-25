@@ -248,6 +248,32 @@ The reference point is calculated from the first population, a bit worse than it
 
 The solutions that are worse than the reference point in any objective do not add anything to the hypervolume, although they can be in the front. With two or three objectives it is fast to calculate. With more, it is only calculated if ``max_stagnation`` or ``reference_point`` are set: with 100 solutions it takes around 0.03 seconds in each generation with four objectives, 0.15 with five and more than 1 with six.
 
+Objectives with priorities
+--------------------------
+
+If one objective is always more important than the others, there is no need to choose between the solutions of a front. With ``several_objectives="priority"`` the first objective decides, and each of the next ones is only used when the previous ones are equal. For example, to use as few vehicles as possible and, with the same number of vehicles, to drive less kilometres:
+
+.. code-block:: python
+
+    config = GeneticConfig(
+        objective=["min", "min"],
+        several_objectives="priority",
+        encoding=Permutation(length=100),
+        crossover="ox",
+    )
+
+    def vehicles_and_distance(genes):
+        routes = split_routes(genes)
+        return len(routes), sum(route_length(route) for route in routes)
+
+    population = Population(config, vehicles_and_distance)
+    population.run()
+    print(population.best.fitness)
+
+It gives the same order as adding the objectives with a very big weight, without having to choose it and without losing precision. There is a single best solution, in :attr:`best`, and all the selections, replacements and stop conditions can be used, except ``target_fitness`` and ``adapt_every``.
+
+The second objective only matters if there are ties in the first one. If the first one has decimals, such as a cost, round it to the difference that is important, for example ``round(cost / 100)``.
+
 Constraints
 ===========
 
@@ -282,9 +308,26 @@ The solutions are compared with the rules proposed by Deb in 2000:
 - Between two feasible solutions, the one with better fitness is better.
 - Between two infeasible solutions, the one with the lowest violation is better.
 
+If there are several constraints, return a dictionary with their names. The violation is the sum of all of them, without the negative ones, because a constraint with some margin does not compensate another one:
+
+.. code-block:: python
+
+    def calculate_violation(self, genes):
+        return {
+            "weight": genes @ self.weights / self.max_weight - 1,
+            "volume": genes @ self.volumes / self.max_volume - 1,
+        }
+
+Then :attr:`violations` has how much an individual violates each constraint, and the history the proportion of individuals that violate each of them. They help to explain why there is no feasible solution, and to find the constraint that is too tight:
+
+.. code-block:: python
+
+    print(population.best.violations)
+    print(population.history[-1]["violated"])
+
 There are some things to take into account when using constraints:
 
-- With several constraints, return the sum of their violations. If they have different units, divide each of them by a reference value, such as its limit, so that one does not hide the others.
+- If the constraints have different units, divide each of them by a reference value, such as its limit, so that one does not hide the others.
 - With equality constraints between real numbers, subtract a small tolerance from the violation. If not, no solution would be feasible.
 - If there is a simple way to make a solution valid, a ``repair`` function is an alternative, as all the solutions are then feasible.
 - To calculate the violation of all the solutions at once, implement :meth:`calculate_violation_batch<mango_genetic.problem.Problem.calculate_violation_batch>`.

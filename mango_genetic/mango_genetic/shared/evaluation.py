@@ -2,7 +2,7 @@ import logging
 from collections import deque
 from math import ceil
 from time import monotonic, perf_counter
-from typing import Callable, List, Optional, Tuple, Union
+from typing import Any, Callable, List, Optional, Tuple, Union
 
 import numpy as np
 
@@ -30,8 +30,8 @@ def evaluate(evaluator: Union[Callable, Problem], genes: List[np.ndarray]) -> li
     :type evaluator: Union[Callable, Problem]
     :param genes: Genes of each solution
     :type genes: List[numpy.ndarray]
-    :return: Tuple with the fitness, the violation and the data of each solution, in the
-        same order
+    :return: Tuple with the fitness, the total violation, the data and the violation of
+        each constraint, if they have names, of each solution, in the same order
     :rtype: list
     :raises ValueError: If a batch method does not return one value for each solution, or
         a violation is not a number
@@ -39,7 +39,7 @@ def evaluate(evaluator: Union[Callable, Problem], genes: List[np.ndarray]) -> li
     is_problem = isinstance(evaluator, Problem)
 
     if is_problem and evaluator.has_batch_fitness():
-        fitness, data = _evaluate_batch(evaluator.calculate_fitness_batch, genes, True)
+        fitness, data = _evaluate_batch_fitness(evaluator, genes)
     else:
         results = [evaluator(solution) for solution in genes]
         results = [r if isinstance(r, Evaluation) else Evaluation(r) for r in results]
@@ -47,56 +47,117 @@ def evaluate(evaluator: Union[Callable, Problem], genes: List[np.ndarray]) -> li
         data = [result.data for result in results]
 
     if not (is_problem and evaluator.has_violation()):
-        return [(value, 0.0, extra) for value, extra in zip(fitness, data)]
+        return [(value, 0.0, extra, None) for value, extra in zip(fitness, data)]
 
     if evaluator.has_batch_violation():
-        violation, _ = _evaluate_batch(evaluator.calculate_violation_batch, genes)
+        violation = _evaluate_batch_violation(evaluator, genes)
     else:
         violation = [evaluator.calculate_violation(solution) for solution in genes]
-    if np.isnan(violation).any():
-        raise ValueError("The violation of the constraints should be a number")
+    totals = [_add_violations(value) for value in violation]
     return [
-        (value, max(0.0, float(v)), extra)
-        for value, v, extra in zip(fitness, violation, data)
+        (value, total, extra, names)
+        for value, (total, names), extra in zip(fitness, totals, data)
     ]
 
 
-def _evaluate_batch(
-    method: Callable, genes: List[np.ndarray], several_values: bool = False
-) -> tuple:
+def _add_violations(violation: Union[float, dict]) -> Tuple[float, Optional[dict]]:
     """
-    Evaluate several solutions with one of the batch methods of a Problem.
+    Calculate the total violation of a solution.
 
-    :param method: Method that receives a matrix with one solution in each row
-    :type method: Callable
+    The constraints that are satisfied with a margin have a negative value, which does
+    not compensate the violation of the others.
+
+    :param violation: Violation, or dictionary with the one of each constraint
+    :type violation: Union[float, dict]
+    :return: Total violation, and violation of each constraint if they have names
+    :rtype: Tuple[float, dict]
+    :raises ValueError: If any value is not a number
+    """
+    has_names = isinstance(violation, dict)
+    values = violation if has_names else {"": violation}
+    values = {str(name): max(0.0, float(v)) for name, v in values.items() if v == v}
+    if len(values) < (len(violation) if has_names else 1):
+        raise ValueError("The violation of the constraints should be a number")
+    return sum(values.values()), values if has_names else None
+
+
+def _evaluate_batch_violation(evaluator: Problem, genes: List[np.ndarray]) -> list:
+    """
+    Calculate the violation of several solutions in one call.
+
+    :param evaluator: Problem that implements calculate_violation_batch
+    :type evaluator: Problem
     :param genes: Genes of each solution
     :type genes: List[numpy.ndarray]
-    :param several_values: If the method can return a matrix, with the values of each
-        solution in one row
-    :type several_values: bool
+    :return: Violation of each solution, or dictionary with the one of each constraint
+    :rtype: list
+    :raises ValueError: If there is not one value for each solution
+    """
+    name = "calculate_violation_batch"
+    result = evaluator.calculate_violation_batch(np.array(genes))
+    if not isinstance(result, dict):
+        return _check_batch(name, result, len(genes))
+    columns = {
+        constraint: _check_batch(name, values, len(genes))
+        for constraint, values in result.items()
+    }
+    return [
+        {constraint: values[i] for constraint, values in columns.items()}
+        for i in range(len(genes))
+    ]
+
+
+def _check_batch(name: str, result: Any, number: int, max_dimensions: int = 1) -> list:
+    """
+    Check that the result of a batch method has one value for each solution.
+
+    :param name: Name of the method
+    :type name: str
+    :param result: Result of the method
+    :type result: Any
+    :param number: Number of solutions
+    :type number: int
+    :param max_dimensions: 2 if there can be several values for each solution
+    :type max_dimensions: int
+    :return: The value, or list of values, of each solution
+    :rtype: list
+    :raises ValueError: If the number of values is wrong
+    """
+    values = np.asarray(result)
+    if values.shape[:1] != (number,) or values.ndim > max_dimensions:
+        raise ValueError(
+            f"{name} should return a value for each of the {number} solutions, but its "
+            f"shape is {values.shape}"
+        )
+    return values.tolist()
+
+
+def _evaluate_batch_fitness(evaluator: Problem, genes: List[np.ndarray]) -> tuple:
+    """
+    Calculate the fitness of several solutions in one call.
+
+    :param evaluator: Problem that implements calculate_fitness_batch
+    :type evaluator: Problem
+    :param genes: Genes of each solution
+    :type genes: List[numpy.ndarray]
     :return: Value, or list of values, of each solution, and data of each solution
     :rtype: tuple
     :raises ValueError: If the method does not return one value, and one data if there
         is any, for each solution
     """
-    result = method(np.array(genes))
+    name = "calculate_fitness_batch"
+    result = evaluator.calculate_fitness_batch(np.array(genes))
     data = None
     if isinstance(result, Evaluation):
         result, data = result.fitness, result.data
-    values = np.asarray(result)
-    if values.shape[:1] != (len(genes),) or values.ndim > 1 + several_values:
-        raise ValueError(
-            f"{method.__name__} should return a value for each of the {len(genes)} "
-            f"solutions, "
-            f"but its shape is {values.shape}"
-        )
+    values = _check_batch(name, result, len(genes), max_dimensions=2)
     data = [None] * len(genes) if data is None else list(data)
     if len(data) != len(genes):
         raise ValueError(
-            f"{method.__name__} should return the data of each of the {len(genes)} "
+            f"{name} should return the data of each of the {len(genes)} "
             f"solutions, but there are {len(data)}"
         )
-    return values.tolist(), data
+    return values, data
 
 
 class _TaskHandler:

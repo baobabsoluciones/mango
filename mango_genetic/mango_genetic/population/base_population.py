@@ -52,7 +52,8 @@ class Population:
 
     If there are several objectives, the population evolves with NSGA-II.
     Then there is not a single best individual, so ``best`` is None and the solutions
-    are in ``pareto_front``.
+    are in ``pareto_front``. If they have priorities (``several_objectives`` is
+    ``priority``) there is a best individual, as with one objective.
 
     ``history`` has a dictionary with the state of the population after each generation:
 
@@ -69,7 +70,8 @@ class Population:
 
     The fitness values only take into account the feasible individuals, and they are None
     if there are not any. With several objectives they are tuples with one value for each
-    objective, the best one is the best in the population, and there are two more values:
+    objective. Without priorities, the best one is the best in the population, and there
+    are two more values:
 
     - front_size: number of different solutions in the Pareto front
     - hypervolume: size of the space dominated by the feasible solutions of the front, up
@@ -80,6 +82,9 @@ class Population:
     If ``on_error`` is ``discard``, the solutions that can not be evaluated are infeasible
     with an infinite violation, so they are worse than any other, and
     ``last_failure`` has the genes and the error of the last one.
+
+    If the constraints have names there is also violated, a dictionary with the proportion
+    of individuals that violate each of them.
 
     With the crossover or the mutation ``auto`` there is also crossover_shares or
     mutation_shares, with the probability of choosing each operator.
@@ -99,7 +104,8 @@ class Population:
         self.max_generations = config.max_generations
         self.population_size = config.population_size
         self._optimization_objective = config.objective
-        self._is_multiobjective = config.is_multiobjective
+        self._uses_pareto = config.uses_pareto
+        self._has_several_values = config.is_multiobjective
         self._is_started = False
         self._is_resumed = False
         self.history = []
@@ -124,9 +130,7 @@ class Population:
         # run control params
         self._random = RandomSource(config.seed)
         self._stagnant_generations = 0
-        self._hypervolume = (
-            HypervolumeTracker(config) if config.is_multiobjective else None
-        )
+        self._hypervolume = HypervolumeTracker(config) if config.uses_pareto else None
         self.stop_reason = None
         self._fitness_evaluator = None
 
@@ -359,7 +363,7 @@ class Population:
                 return
             self._improve(self.population)
             self.update_best()
-            if not self._is_multiobjective:
+            if not self._has_several_values:
                 self._coefficient_variation = self._calculate_coefficient_variation()
             self._is_started = True
             self._record_generation(0)
@@ -417,7 +421,7 @@ class Population:
         :param previous_best: Best individual before the last generation
         :type previous_best: Individual, optional
         """
-        if self._is_multiobjective:
+        if self._uses_pareto:
             record = self.history[-1]
             is_better = self._hypervolume.is_better(
                 record["hypervolume"], record["lowest_violation"]
@@ -579,7 +583,7 @@ class Population:
             individuals.append(self.best)
         variation = self._coefficient_variation
         number = len(np.atleast_1d(self._optimization_objective))
-        unknown = np.full(number, np.nan) if self._is_multiobjective else np.nan
+        unknown = np.full(number, np.nan) if self._has_several_values else np.nan
         cached = self._cache.items()
         state = {
             "is_started": self._is_started,
@@ -601,7 +605,9 @@ class Population:
             "hypervolume": self._hypervolume and self._hypervolume.get_state(),
             "history": self.history,
             "data": self._compact([ind.data for ind in individuals]),
-            "cache_data": self._compact([data for _, (_, _, data) in cached]),
+            "violations": self._compact([ind.violations for ind in individuals]),
+            "cache_data": self._compact([result[2] for _, result in cached]),
+            "cache_violations": self._compact([result[3] for _, result in cached]),
         }
         arrays = {
             "genes": np.array([ind.genes for ind in individuals]),
@@ -613,11 +619,9 @@ class Population:
             "violation": np.array([ind.violation for ind in individuals], dtype=float),
             "idx": np.array([ind.idx for ind in individuals]),
             "cache_keys": np.array([key for key, _ in cached], dtype=f"V{KEY_SIZE}"),
-            "cache_fitness": np.array(
-                [fitness for _, (fitness, _, _) in cached], dtype=float
-            ),
+            "cache_fitness": np.array([result[0] for _, result in cached], dtype=float),
             "cache_violation": np.array(
-                [violation for _, (_, violation, _) in cached], dtype=float
+                [result[1] for _, result in cached], dtype=float
             ),
         }
         return state, arrays
@@ -681,7 +685,12 @@ class Population:
         :return: Parameters that can be converted to JSON
         :rtype: dict
         """
-        params = {"objective", "encoding", "population_size"}
+        params = {
+            "objective",
+            "several_objectives",
+            "encoding",
+            "population_size",
+        }
         return self.config.model_dump(mode="json", include=params)
 
     def _restore(self, state: dict, arrays: dict):
@@ -704,6 +713,7 @@ class Population:
 
         individuals = []
         data = state["data"] or [None] * len(state["parents"])
+        violations = state["violations"] or [None] * len(state["parents"])
         for i, parents in enumerate(state["parents"]):
             individual = Individual(
                 genes=arrays["genes"][i].copy(),
@@ -714,9 +724,10 @@ class Population:
                 individual.fitness = self._to_fitness(arrays["fitness"][i])
             individual.violation = float(arrays["violation"][i])
             individual.data = data[i]
+            individual.violations = violations[i]
             individual.parents_idx = None if parents is None else tuple(parents)
             individuals.append(individual)
-        if not self._is_multiobjective:
+        if not self._uses_pareto:
             self.best = individuals.pop()
         self.population = np.array(individuals, dtype=Individual)
 
@@ -738,7 +749,7 @@ class Population:
         if self._mutation.adapt_every is not None:
             self._mutation_rate = state["mutation_rate"]
         self._random.set_state(state["random"])
-        if self._is_multiobjective:
+        if self._uses_pareto:
             self._hypervolume.set_state(state["hypervolume"])
         for name, chooser in self._choosers.items():
             chooser.set_state(state["operators"].get(name))
@@ -747,13 +758,28 @@ class Population:
             arrays["cache_fitness"],
             arrays["cache_violation"],
             state["cache_data"] or repeat(None),
+            state["cache_violations"] or repeat(None),
         )
-        for key, fitness, violation, extra in cached:
+        for key, fitness, violation, *others in cached:
             self._cache.add(
-                key.tobytes(), (self._to_fitness(fitness), float(violation), extra)
+                key.tobytes(), (self._to_fitness(fitness), float(violation), *others)
             )
         self._is_started = state["is_started"]
         self._is_resumed = self.stop_reason is None
+
+    @staticmethod
+    def _to_number(fitness: Union[float, tuple]) -> Union[float, tuple]:
+        """
+        Convert the fitness to the types of Python, to use it in the history.
+
+        :param fitness: Fitness of an individual
+        :type fitness: Union[float, tuple]
+        :return: Number, or tuple of numbers
+        :rtype: Union[float, tuple]
+        """
+        if isinstance(fitness, tuple):
+            return tuple(float(value) for value in fitness)
+        return float(fitness)
 
     def _to_fitness(self, values: np.ndarray) -> Union[float, tuple]:
         """
@@ -764,7 +790,7 @@ class Population:
         :return: The fitness
         :rtype: Union[float, tuple]
         """
-        return tuple(values.tolist()) if self._is_multiobjective else float(values)
+        return tuple(values.tolist()) if self._has_several_values else float(values)
 
     def _record_generation(self, generation: int):
         """
@@ -775,8 +801,8 @@ class Population:
         """
         feasible = [ind.fitness for ind in self.population if ind.is_feasible]
         best, mean, worst = self._summarize_fitness(feasible)
-        if not self._is_multiobjective:
-            best = float(self.best.fitness) if self.best.is_feasible else None
+        if not self._uses_pareto:
+            best = self._to_number(self.best.fitness) if self.best.is_feasible else None
 
         size = len(self.population)
         record = {
@@ -791,10 +817,13 @@ class Population:
             "feasible": len(feasible) / size,
             "diversity": len({hash(ind) for ind in self.population}) / size,
         }
-        if self._is_multiobjective:
+        if self._uses_pareto:
             front = self.pareto_front
             record["front_size"] = len(front)
             record["hypervolume"] = self._hypervolume.measure(front, feasible)
+        violated = self._count_violated()
+        if violated:
+            record["violated"] = {name: n / size for name, n in violated.items()}
         for name, chooser in self._choosers.items():
             record[f"{name}_shares"] = chooser.shares
         self.history.append(record)
@@ -802,6 +831,20 @@ class Population:
         log_interval = self.config.log_interval
         if log_interval is not None and generation % log_interval == 0:
             log.info(self._describe(record))
+
+    def _count_violated(self) -> dict:
+        """
+        Count how many individuals violate each constraint, if they have names.
+
+        :return: Dictionary with the name of each constraint and the number, empty if
+            the constraints do not have names
+        :rtype: dict
+        """
+        violated = Counter()
+        for ind in self.population:
+            for name, value in (ind.violations or {}).items():
+                violated[name] += value > 0
+        return dict(violated)
 
     def _summarize_fitness(self, fitness_values: list) -> tuple:
         """
@@ -824,7 +867,7 @@ class Population:
             values.mean(axis=0),
             np.where(maximized, lowest, highest),
         )
-        if self._is_multiobjective:
+        if self._has_several_values:
             return tuple(tuple(value.tolist()) for value in summary)
         return tuple(value.item() for value in summary)
 
@@ -1131,7 +1174,7 @@ class Population:
         With several objectives there is not a single best individual, so nothing is
         done.
         """
-        if self._is_multiobjective:
+        if self._uses_pareto:
             return
 
         candidates = self._get_evaluated(
@@ -1257,7 +1300,7 @@ class Population:
         winner is the one with the best front and, if it is the same, the highest
         crowding distance.
         """
-        if self._is_multiobjective:
+        if self._uses_pareto:
             fitness_values = np.argsort(self._best_first(self.population))
         else:
             fitness_values = self._get_comparable_fitness(self.population)
@@ -2076,7 +2119,7 @@ class Population:
             if known is None:
                 repeated.setdefault(key, []).append(ind)
             else:
-                ind.fitness, ind.violation, ind.data = known
+                ind.set_result(known)
 
         evaluate = self._fitness_evaluator or self._create_evaluator()
         genes = [inds[0].genes for inds in repeated.values()]
@@ -2095,7 +2138,7 @@ class Population:
                 self._failures_in_a_row = 0
             self._cache.add(key, result)
             for ind in inds:
-                ind.fitness, ind.violation, ind.data = result
+                ind.set_result(result)
 
     def _check_fitness(
         self, fitness: Union[float, Iterable[float]]
@@ -2109,7 +2152,7 @@ class Population:
         :rtype: Union[float, tuple]
         :raises ValueError: If the number of values is not the number of objectives
         """
-        if not self._is_multiobjective:
+        if not self._has_several_values:
             if np.ndim(fitness) > 0:
                 raise ValueError(
                     "The fitness has several values, but there is only one objective. "
@@ -2158,7 +2201,7 @@ class Population:
         :type genes: numpy.ndarray
         :param error: The error
         :type error: Exception
-        :return: Fitness, violation and data for the solution
+        :return: Fitness, violation, data and named violations for the solution
         :rtype: tuple
         :raises Exception: The error, if on_error is raise or there are as many failures
             in a row as individuals, because then the evaluator does not work at all
@@ -2182,8 +2225,8 @@ class Population:
         worst = np.where(
             np.array(self._optimization_objective) == "max", -np.inf, np.inf
         )
-        fitness = tuple(worst.tolist()) if self._is_multiobjective else float(worst)
-        return fitness, np.inf, None
+        fitness = tuple(worst.tolist()) if self._has_several_values else float(worst)
+        return fitness, np.inf, None, None
 
     # -------------------
     # Local search
@@ -2230,9 +2273,7 @@ class Population:
         for ind, candidate in zip(selected, improved):
             if candidate.fitness is not None and self._is_better(candidate, ind):
                 ind.genes = candidate.genes
-                ind.fitness = candidate.fitness
-                ind.violation = candidate.violation
-                ind.data = candidate.data
+                ind.set_result(candidate.get_result())
 
     # -------------------
     # Replacement
@@ -2332,7 +2373,7 @@ class Population:
         :return: True if the first one is better
         :rtype: bool
         """
-        if self._is_multiobjective:
+        if self._uses_pareto:
             return individual.dominates(other)
         return self._get_comparison_key(individual) < self._get_comparison_key(other)
 
@@ -2348,6 +2389,14 @@ class Population:
         :return: Violation and fitness, with the sign changed when maximizing
         :rtype: tuple
         """
+        if self._has_several_values:
+            values = tuple(
+                -value if direction == "max" else value
+                for direction, value in zip(
+                    self._optimization_objective, individual.fitness
+                )
+            )
+            return individual.violation, values
         sign = -1 if self._optimization_objective == "max" else 1
         return individual.violation, sign * individual.fitness
 
@@ -2359,11 +2408,20 @@ class Population:
         worst fitness of the feasible ones, made worse by their violation, as proposed
         by Deb (2000). This way no penalty parameter is needed.
 
+        With several objectives by priority, they are the position in the order from best
+        to worst, which is the same for the individuals that are equal.
+
         :param population: Array of evaluated individuals
         :type population: numpy.ndarray
         :return: Value of each individual, in the same order as the population
         :rtype: numpy.ndarray
         """
+        if self._has_several_values:
+            objectives, violation = self._get_objectives(population)
+            values = np.column_stack((violation, objectives))
+            _, order = np.unique(values, axis=0, return_inverse=True)
+            return order.reshape(-1).astype(float)
+
         fitness_values = np.array(
             [self.extract_fitness(obj) for obj in population], dtype=float
         )
@@ -2390,17 +2448,22 @@ class Population:
         infeasible individuals go last, sorted by their violation.
 
         With several objectives they are sorted as in NSGA-II: first by front, and
-        inside each front from the most isolated individual to the most crowded one.
+        inside each front from the most isolated individual to the most crowded one. If
+        they have priorities, the first objective decides, and the next ones are only
+        used when the previous ones are equal.
 
         :param population: Array of evaluated individuals
         :type population: numpy.ndarray
         :return: Positions of the individuals from best to worst
         :rtype: numpy.ndarray
         """
-        if self._is_multiobjective:
+        if self._uses_pareto:
             objectives, violation = self._get_objectives(population)
             fronts = get_fronts(objectives, violation)
             return np.lexsort((-get_crowding_distance(objectives, fronts), fronts))
+        if self._has_several_values:
+            objectives, violation = self._get_objectives(population)
+            return np.lexsort((*objectives.T[::-1], violation))
 
         fitness_values = np.array(
             [self.extract_fitness(obj) for obj in population], dtype=float

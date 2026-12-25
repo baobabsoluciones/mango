@@ -156,11 +156,11 @@ class TestStopConditions(TestCase):
             self.assertNotIn(None, evaluate(genes[:8]))
             results = evaluate(genes, time.monotonic() + 0.3)
         self.assertEqual(len(results), 400)
-        self.assertEqual(results[0], (0, 0, None))
+        self.assertEqual(results[0], (0, 0, None, None))
         self.assertIsNone(results[-1])
         for solution, result in zip(genes, results):
             if result is not None:
-                self.assertEqual(result, (sphere(solution), 0, None))
+                self.assertEqual(result, (sphere(solution), 0, None, None))
 
     def test_time_limit_with_local_search(self):
         def improve(genes):

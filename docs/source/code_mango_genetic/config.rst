@@ -77,6 +77,7 @@ General parameters
 Only **objective**, **encoding** and **crossover** are required.
 
 - **objective**: ``min`` or ``max``. If there are several objectives, a list with the direction of each of them, such as ``["min", "max"]``. See :doc:`usage` for more information.
+- **several_objectives**: How the solutions are compared if there are several objectives: ``pareto``, which is the default, or ``priority``. See :doc:`usage`.
 - **encoding**: The type, number and bounds of the genes. See below.
 - **crossover**: How the children are created. See below.
 - **mutation**: How the children are changed. By default it is ``uniform``, ``flip`` or ``inversion``, depending on the encoding.

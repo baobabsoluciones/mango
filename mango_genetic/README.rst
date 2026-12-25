@@ -31,13 +31,13 @@ Features
 - Crossover, mutation, repair and local search functions defined by the user
 
 **Several Objectives**
-- Pareto front of problems with two or more objectives, with NSGA-II, and its hypervolume to measure the progress
+- Pareto front of problems with two or more objectives, with NSGA-II, and its hypervolume to measure the progress, or objectives by priority
 
 **Islands**
 - Several populations that evolve in parallel and exchange individuals, with the same or different operators
 
 **Constraints**
-- Constraints separated from the fitness, without penalties to adjust
+- Constraints separated from the fitness, without penalties to adjust, with their own names
 
 **Run Control**
 - Limits of time, generations, evaluations and stagnation, a target fitness, and a function called after each generation to show the progress or cancel
