@@ -11,36 +11,24 @@ First we need to import the GA module and the Ackley function:
 
     from mango.benchmark.optimization.ackley import ackley
     from mango_genetic.population import Population
-    from mango_genetic.config import GeneticBaseConfig
+    from mango_genetic.config import Blend, GeneticConfig, Real, Uniform
 
-Then we have to define the configuration that we are going to use in a `.cfg` file. We can write the following configuration to a file called `ackley.cfg`:
-
-.. code-block:: ini
-
-    [main]
-    population_size         = 50
-    max_generations         = 300
-    optimization_objective  = min
-    selection               = roulette
-    crossover               = blend
-    replacement             = elitist
-    mutation_control        = static
-    mutation_base_rate      = 0.2
-
-    [individual]
-    encoding        = real
-    gene_length     = 100
-    gene_min_value  = -32.768
-    gene_max_value  = 32.768
-
-    [crossover]
-    blend_expansion   = 0.5
-
-Then we can read the configuration:
+Then we have to define the configuration that we are going to use:
 
 .. code-block:: python
 
-    config = GeneticBaseConfig('ackley.cfg')
+    config = GeneticConfig(
+        objective="min",
+        encoding=Real(length=100, lower=-32.768, upper=32.768),
+        selection="roulette",
+        crossover=Blend(expansion=0.5),
+        mutation=Uniform(rate=0.2),
+        replacement="elitist",
+        population_size=50,
+        max_generations=300,
+    )
+
+It can also be read from a TOML file. All the parameters are explained in :doc:`config`.
 
 Now we can create the population:
 
@@ -121,12 +109,16 @@ When there are several objectives in conflict, such as cost and quality, there i
 
 To use it, set the direction of each objective in the configuration, with a ``tournament`` selection and an ``elitist`` replacement:
 
-.. code-block:: ini
+.. code-block:: python
 
-    [main]
-    optimization_objective  = min max
-    selection               = tournament
-    replacement             = elitist
+    config = GeneticConfig(
+        objective=["min", "max"],
+        encoding=Real(length=30, lower=0, upper=1),
+        selection="tournament",
+        crossover="sbx",
+        mutation="polynomial",
+        replacement="elitist",
+    )
 
 The fitness function has to return one value for each objective, in the same order:
 
@@ -144,10 +136,10 @@ The fitness function has to return one value for each objective, in the same ord
 There are some things to take into account when using several objectives:
 
 - The front has at most ``population_size`` solutions, so use a bigger population to have more alternatives.
-- With the ``real`` encoding, the original algorithm uses the ``sbx`` crossover and the ``polynomial`` mutation (parameter ``real_mutation``).
+- With the ``real`` encoding, the original algorithm uses the ``sbx`` crossover and the ``polynomial`` mutation.
 - It works better with two or three objectives. With more, almost no solution dominates another and the search loses direction.
-- The attribute ``best`` is ``None``, and :attr:`max_stagnation`, the ``adaptative`` mutation control and the ``roulette`` selection can not be used.
-- With encodings that are not ``real``, it is recommended to set ``avoid_duplicates`` to ``true``.
+- The attribute ``best`` is ``None``, and the parameters ``max_stagnation`` and ``adapt_every`` and the ``roulette`` selection can not be used.
+- With encodings that are not ``real``, it is recommended to use ``avoid_duplicates=True``.
 - Constraints work in the same way: a feasible solution dominates any infeasible one. A ``local_search`` only replaces a solution if the new one dominates it.
 - :meth:`calculate_fitness_batch<mango_genetic.problem.Problem.calculate_fitness_batch>` has to return a matrix with one solution in each row and one objective in each column.
 
@@ -195,10 +187,10 @@ There are some things to take into account when using constraints:
 Custom operators
 ================
 
-If the operators included in mango do not fit the problem, :class:`Population<mango_genetic.population.Population>` accepts functions to use instead. All of them are optional:
+If the operators included in mango do not fit the problem, :class:`GeneticConfig<mango_genetic.config.GeneticConfig>` accepts functions to use instead:
 
-- **crossover**: receives the genes of two parents and a random generator, and returns the genes of one or more children. The parameter ``crossover`` of the configuration is ignored.
-- **mutation**: receives the genes of one individual and a random generator, and returns the new genes. It is called at most once for each child, with a probability equal to the mutation rate, which still depends on ``mutation_control``.
+- **crossover**: receives the genes of two parents and a random generator, and returns the genes of one or more children.
+- **mutation**: receives the genes of one individual and a random generator, and returns the new genes. It is called at most once for each child, with a probability equal to the mutation rate. To change the rate, use ``CustomMutation(function=exchange, rate=0.3)``.
 - **repair**: receives the genes of one individual and returns valid ones. It is applied to every solution, including the ones of the first population, before calculating its fitness.
 
 For example, to choose exactly 3 of the 10 elements that are available:
@@ -217,7 +209,14 @@ For example, to choose exactly 3 of the 10 elements that are available:
         genes[random.choice(np.flatnonzero(genes == 0))] = 1
         return genes
 
-    population = Population(config, evaluate, mutation=exchange, repair=keep_three)
+    config = GeneticConfig(
+        objective="min",
+        encoding=Binary(length=10),
+        crossover="mask",
+        mutation=exchange,
+        repair=keep_three,
+    )
+    population = Population(config, evaluate)
     population.run()
 
 There are some things to take into account when using these functions:
@@ -229,7 +228,7 @@ There are some things to take into account when using these functions:
 Local search
 ============
 
-Genetic algorithms are good at finding promising areas, but slow at refining a solution. If there is a way to improve a solution with small changes, it can be given in the argument ``local_search``. It receives the genes of one individual and returns the improved ones.
+Genetic algorithms are good at finding promising areas, but slow at refining a solution. If there is a way to improve a solution with small changes, it can be given in the parameter ``local_search``. It receives the genes of one individual and returns the improved ones.
 
 For example, in a route we can reverse parts of it while the distance gets shorter (2-opt):
 
@@ -251,15 +250,21 @@ For example, in a route we can reverse parts of it while the distance gets short
                         improved = True
         return genes
 
-    population = Population(config, route_length, local_search=two_opt)
+    config = GeneticConfig(
+        objective="min",
+        encoding=Permutation(length=len(distances)),
+        crossover="ox",
+        local_search=LocalSearch(function=two_opt, size=5, interval=10),
+    )
+    population = Population(config, route_length)
     population.run()
 
-It is applied to the best individuals of the first population and to the best children of each generation. The parameters ``local_search_size`` and ``local_search_interval`` control how many and how often. The new genes are only used if their fitness is better, and they are inherited by the children of the individual.
+It is applied to the best individuals of the first population and to the best children of each generation. The parameters ``size`` and ``interval`` control how many and how often. With the default ones, ``local_search=two_opt`` is enough. The new genes are only used if their fitness is better, and they are inherited by the children of the individual.
 
 There are some things to take into account when using a local search:
 
 - It is usually the slowest part, so start with few individuals. With the parameter ``workers`` the individuals are improved in several processes, with the same requirements as the evaluation.
-- Different individuals can end up in the same solution, so it is recommended to set ``avoid_duplicates`` to ``true``.
+- Different individuals can end up in the same solution, so it is recommended to use ``avoid_duplicates=True``.
 - If there is a ``repair`` function, it is also applied to the result.
 
 Faster evaluation
@@ -278,12 +283,7 @@ Most of the time of a genetic algorithm is usually spent calculating the fitness
         def calculate_fitness_batch(self, genes):
             return (genes**2).sum(axis=1)
 
-**Evaluate in several processes.** Set the parameter ``workers`` in the section ``main`` of the configuration. The result is the same as with one process. It pays off when calculating the fitness of one solution takes around 1 ms or more, as sending the solutions to the processes also takes time.
-
-.. code-block:: ini
-
-    [main]
-    workers = 4
+**Evaluate in several processes.** Set the parameter ``workers`` of the configuration, such as ``workers=4``. The result is the same as with one process. It pays off when calculating the fitness of one solution takes around 1 ms or more, as sending the solutions to the processes also takes time.
 
 There are some things to take into account when using several processes:
 

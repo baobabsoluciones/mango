@@ -1,0 +1,366 @@
+from typing import Callable, ClassVar, FrozenSet, Literal, Optional, Union
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+ALL_ENCODINGS = frozenset(["real", "integer", "binary", "permutation"])
+ONLY_REAL = frozenset(["real"])
+ONLY_PERMUTATION = frozenset(["permutation"])
+
+
+class Operator(BaseModel):
+    """
+    Base class of the operators, which have their own parameters.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    encodings: ClassVar[FrozenSet[str]] = ALL_ENCODINGS
+    min_length: ClassVar[int] = 1
+
+    type: str
+
+
+# -------------------
+# Selection
+# -------------------
+class Selection(Operator):
+    """
+    Base class of the methods to select the parents.
+    """
+
+    several_objectives: ClassVar[bool] = True
+
+
+class RandomSelection(Selection):
+    """
+    All the individuals have the same probability.
+    """
+
+    type: Literal["random"] = "random"
+
+
+class Elitism(Selection):
+    """
+    Only the best individuals can be selected, with the same probability.
+
+    :param size: Number of individuals that can be selected
+    :type size: int
+    """
+
+    type: Literal["elitism"] = "elitism"
+    size: int = Field(20, ge=1)
+
+
+class Rank(Selection):
+    """
+    The probability decreases linearly from the best individual to the worst one.
+
+    :param pressure: Expected number of times that the best individual is selected, if
+        as many parents as individuals were selected. It goes from 1 to 2
+    :type pressure: float
+    """
+
+    type: Literal["rank"] = "rank"
+    pressure: float = Field(2.0, ge=1, le=2)
+
+
+class Order(Selection):
+    """
+    The probability is proportional to the position, starting from the worst individual.
+    """
+
+    type: Literal["order"] = "order"
+
+
+class Roulette(Selection):
+    """
+    The probability is proportional to the distance to the worst fitness.
+    """
+
+    several_objectives: ClassVar[bool] = False
+
+    type: Literal["roulette"] = "roulette"
+
+
+class Tournament(Selection):
+    """
+    The best of several individuals chosen at random is selected.
+
+    :param size: Number of individuals of each tournament
+    :type size: int
+    """
+
+    type: Literal["tournament"] = "tournament"
+    size: int = Field(2, ge=1)
+
+
+# -------------------
+# Crossover
+# -------------------
+class _NotPermutationCrossover(Operator):
+    """
+    Base class of the crossovers that do not work with permutations.
+    """
+
+    encodings: ClassVar[FrozenSet[str]] = ALL_ENCODINGS - ONLY_PERMUTATION
+
+
+class OneSplit(_NotPermutationCrossover):
+    """
+    The children exchange the genes after a random position.
+    """
+
+    min_length: ClassVar[int] = 2
+
+    type: Literal["one-split"] = "one-split"
+
+
+class TwoSplit(_NotPermutationCrossover):
+    """
+    The children exchange the genes between two random positions.
+    """
+
+    min_length: ClassVar[int] = 3
+
+    type: Literal["two-split"] = "two-split"
+
+
+class Mask(_NotPermutationCrossover):
+    """
+    The children exchange each gene with a probability of 0.5.
+    """
+
+    type: Literal["mask"] = "mask"
+
+
+class Linear(Operator):
+    """
+    Three children that are linear combinations of the parents.
+    """
+
+    encodings: ClassVar[FrozenSet[str]] = ONLY_REAL
+
+    type: Literal["linear"] = "linear"
+
+
+class Flat(Operator):
+    """
+    Each gene has a random value between the ones of the parents.
+    """
+
+    encodings: ClassVar[FrozenSet[str]] = ONLY_REAL
+
+    type: Literal["flat"] = "flat"
+
+
+class Blend(Operator):
+    """
+    Each gene has a random value in an interval around the ones of the parents.
+
+    :param expansion: How much the interval grows on each side, relative to the distance
+        between the parents
+    :type expansion: float
+    """
+
+    encodings: ClassVar[FrozenSet[str]] = ONLY_REAL
+
+    type: Literal["blend"] = "blend"
+    expansion: float = Field(0.1, ge=0)
+
+
+class Gaussian(Operator):
+    """
+    Children with a normal distribution around two parents (UNDX).
+    """
+
+    encodings: ClassVar[FrozenSet[str]] = ONLY_REAL
+
+    type: Literal["gaussian"] = "gaussian"
+
+
+class SBX(Operator):
+    """
+    Simulated binary crossover: the genes are close to the ones of the parents.
+
+    :param eta: How similar the children are to the parents
+    :type eta: float
+    """
+
+    encodings: ClassVar[FrozenSet[str]] = ONLY_REAL
+
+    type: Literal["sbx"] = "sbx"
+    eta: float = Field(15.0, ge=0)
+
+
+class OX(Operator):
+    """
+    Order crossover: it preserves which genes are next to each other.
+    """
+
+    encodings: ClassVar[FrozenSet[str]] = ONLY_PERMUTATION
+    min_length: ClassVar[int] = 2
+
+    type: Literal["ox"] = "ox"
+
+
+class PMX(Operator):
+    """
+    Partially mapped crossover: it preserves the position of the genes.
+    """
+
+    encodings: ClassVar[FrozenSet[str]] = ONLY_PERMUTATION
+    min_length: ClassVar[int] = 2
+
+    type: Literal["pmx"] = "pmx"
+
+
+class CustomCrossover(Operator):
+    """
+    Crossover defined by the user.
+
+    :param function: Function that receives the genes of two parents and a random
+        generator, and returns the genes of one or more children
+    :type function: Callable
+    """
+
+    type: Literal["custom"] = "custom"
+    function: Callable
+
+
+# -------------------
+# Mutation
+# -------------------
+class Mutation(Operator):
+    """
+    Base class of the mutations.
+
+    :param rate: Probability of changing a child, and of changing it again after each
+        change. With ``gene-based`` it is calculated from the number of genes and with
+        ``population-based`` also from the size of the population
+    :type rate: Union[float, str]
+    :param adapt_every: Number of generations between two adjustments of the rate, which
+        increases when the population loses diversity. By default it does not change
+    :type adapt_every: int, optional
+    """
+
+    rate: Union[float, Literal["gene-based", "population-based"]] = 0.1
+    adapt_every: Optional[int] = Field(None, ge=1)
+
+    @field_validator("rate")
+    @classmethod
+    def _check_rate(cls, value: Union[float, str]) -> Union[float, str]:
+        """
+        Check that the rate is a probability.
+
+        :param value: Rate given by the user
+        :type value: Union[float, str]
+        :return: The same value
+        :rtype: Union[float, str]
+        :raises ValueError: If it is a number that is not between 0 and 1
+        """
+        if not isinstance(value, str) and not 0 <= value <= 1:
+            raise ValueError("rate should be between 0 and 1")
+        return value
+
+
+class Uniform(Mutation):
+    """
+    A gene gets any value between its bounds.
+    """
+
+    encodings: ClassVar[FrozenSet[str]] = frozenset(["real", "integer"])
+
+    type: Literal["uniform"] = "uniform"
+
+
+class Polynomial(Mutation):
+    """
+    A gene gets a value close to the current one.
+
+    :param eta: How close the new value is
+    :type eta: float
+    """
+
+    encodings: ClassVar[FrozenSet[str]] = ONLY_REAL
+
+    type: Literal["polynomial"] = "polynomial"
+    eta: float = Field(20.0, ge=0)
+
+
+class Flip(Mutation):
+    """
+    A gene changes from 0 to 1, or from 1 to 0.
+    """
+
+    encodings: ClassVar[FrozenSet[str]] = frozenset(["binary"])
+
+    type: Literal["flip"] = "flip"
+
+
+class Swap(Mutation):
+    """
+    Two genes exchange their positions.
+    """
+
+    encodings: ClassVar[FrozenSet[str]] = ONLY_PERMUTATION
+    min_length: ClassVar[int] = 2
+
+    type: Literal["swap"] = "swap"
+
+
+class Insertion(Mutation):
+    """
+    A gene moves to another position.
+    """
+
+    encodings: ClassVar[FrozenSet[str]] = ONLY_PERMUTATION
+    min_length: ClassVar[int] = 2
+
+    type: Literal["insertion"] = "insertion"
+
+
+class Inversion(Mutation):
+    """
+    The genes between two positions are reversed.
+    """
+
+    encodings: ClassVar[FrozenSet[str]] = ONLY_PERMUTATION
+    min_length: ClassVar[int] = 2
+
+    type: Literal["inversion"] = "inversion"
+
+
+class CustomMutation(Mutation):
+    """
+    Mutation defined by the user. It is called at most once for each child.
+
+    :param function: Function that receives the genes of an individual and a random
+        generator, and returns the new genes
+    :type function: Callable
+    """
+
+    type: Literal["custom"] = "custom"
+    function: Callable
+
+
+# -------------------
+# Local search
+# -------------------
+class LocalSearch(BaseModel):
+    """
+    Improvement of the best new individuals with a function defined by the user.
+
+    :param function: Function that receives the genes of an individual and returns the
+        genes of a similar one with better fitness
+    :type function: Callable
+    :param size: Number of individuals improved each time
+    :type size: int
+    :param interval: Number of generations between one use and the next one
+    :type interval: int
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    function: Callable
+    size: int = Field(1, ge=1)
+    interval: int = Field(1, ge=1)

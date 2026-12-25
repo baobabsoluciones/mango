@@ -1,0 +1,19 @@
+objective = "min"
+population_size = 20
+max_generations = 100
+replacement = "only-offspring"
+crossover = "mask"
+
+[encoding]
+type = "real"
+length = 2
+lower = -10
+upper = 10
+
+[selection]
+type = "tournament"
+size = 2
+
+[mutation]
+type = "uniform"
+rate = 0.5

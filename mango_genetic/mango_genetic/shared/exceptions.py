@@ -4,11 +4,3 @@ class GeneticDiversity(Exception):
     """
 
     pass
-
-
-class ConfigurationError(Exception):
-    """
-    Exception raised when the configuration of the mango_genetic algorithm is not valid.
-    """
-
-    pass

@@ -1,0 +1,16 @@
+objective = "min"
+population_size = 100
+max_generations = 1000
+replacement = "elitist-stochastic"
+selection = "random"
+crossover = "one-split"
+
+[encoding]
+type = "real"
+length = 5
+lower = -100
+upper = 100
+
+[mutation]
+type = "uniform"
+rate = "population-based"

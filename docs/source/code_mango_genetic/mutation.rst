@@ -3,7 +3,7 @@ Mutation
 
 Although most of the mutation is controlled from the :class:`Individual<mango_genetic.individual.Individual` class, there is some control that can also be done from the :class:`Population<mango_genetic.population.Population`> class.
 
-If set in the configuration the attribute :attr:`mutation_control` to a value of `gene_based`, `population_based` or `adaptative` we can control how the mutation rate evolves through the generations.
+The parameter ``rate`` of the mutation is a number between 0 and 1, or ``gene-based`` or ``population-based`` to calculate it. The parameter ``adapt_every`` changes the rate through the generations.
 
 Gene based mutation control
 ===========================
@@ -49,17 +49,17 @@ Where :math:`\\sigma` is the standard deviation and :math:`\\mu` is the mean of 
 
 When the value of this coefficient decreases then the mutation rate is increased as it means the population is slowly converging towards one solution, where as if the value of the coefficient increases then the mutation rate is decreased as it means the population is diverging and we need to explore more the search space.
 
-The parameter :attr:`generation_adaptative` controls after how many generations the mutation rate has to be modified based on the state of the coefficient.
+The parameter ``adapt_every`` controls after how many generations the mutation rate has to be modified based on the state of the coefficient.
 
 That way we can control how the exploration and exploitation is done in the search space.
 
 Mutation of real genes
 ======================
 
-With the `real` encoding, the parameter :attr:`real_mutation` controls the new value of a mutated gene:
+With the `real` encoding there are two mutations, which give a different value to the mutated gene:
 
 - `uniform`: any value between the bounds. It explores more, but it hardly ever refines a good solution.
-- `polynomial`: a value close to the current one, with the distribution used in NSGA-II :cite:p:`deb2002fast`. The parameter :attr:`polynomial_eta` controls how close.
+- `polynomial`: a value close to the current one, with the distribution used in NSGA-II :cite:p:`deb2002fast`. The parameter ``eta`` controls how close.
 
 Custom mutation
 ===============

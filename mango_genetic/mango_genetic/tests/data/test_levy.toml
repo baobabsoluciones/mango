@@ -1,0 +1,19 @@
+objective = "min"
+population_size = 200
+max_generations = 3000
+replacement = "elitist"
+selection = "order"
+
+[encoding]
+type = "real"
+length = 1000
+lower = -10
+upper = 10
+
+[crossover]
+type = "blend"
+expansion = 0.1
+
+[mutation]
+type = "uniform"
+rate = 0.2

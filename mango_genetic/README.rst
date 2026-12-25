@@ -42,7 +42,7 @@ Features
 - Different replacement methods including elitist, stochastic elitist, random, and offspring-only
 
 **Configuration System**
-- Flexible configuration management for all genetic algorithm parameters
+- Configuration from Python or from a TOML file, with an object for each operator and validated with Pydantic
 
 Installation
 ------------
@@ -64,23 +64,32 @@ Dependencies
 
 - Python >= 3.11
 - numpy >= 1.24.4
-- mango[data] == 1.0.2
+- mango >= 1.0.3
+- pydantic >= 2.4.2
 
 Quick Start
 -----------
 
 .. code-block:: python
 
-   from mango_genetic.config import GeneticBaseConfig
-   from mango_genetic.individual import Individual
+   from mango_genetic.config import SBX, GeneticConfig, Polynomial, Real
    from mango_genetic.population import Population
 
-   # Load configuration
-   config = GeneticBaseConfig("config.cfg")
+   def fitness_function(genes):
+       return (genes**2).sum()
+
+   config = GeneticConfig(
+       objective="min",
+       encoding=Real(length=10, lower=-5, upper=5),
+       crossover=SBX(eta=15),
+       mutation=Polynomial(rate=0.3),
+       max_generations=200,
+   )
 
    # Create population and run genetic algorithm
    population = Population(config, fitness_function)
    population.run()
+   print(population.best.fitness, population.best.genes)
 
 Documentation
 -------------

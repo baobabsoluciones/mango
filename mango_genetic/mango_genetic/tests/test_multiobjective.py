@@ -3,10 +3,10 @@ from unittest import TestCase
 
 import numpy as np
 
+from mango_genetic.config import Elitism, Uniform
 from mango_genetic.individual import Individual
 from mango_genetic.population import Population
 from mango_genetic.problem import Problem
-from mango_genetic.shared.exceptions import ConfigurationError
 from mango_genetic.shared.pareto import get_crowding_distance, get_fronts
 from mango_genetic.tests.test_operators import build_config, sphere
 
@@ -14,9 +14,9 @@ COSTS = np.array([12, 7, 9, 15, 4, 11, 6, 8])
 QUALITIES = np.array([5, 9, 4, 14, 3, 12, 2, 8])
 BINARY = {
     "encoding": "binary",
-    "gene_length": 8,
-    "gene_min_value": 0,
-    "gene_max_value": 1,
+    "length": 8,
+    "lower": 0,
+    "upper": 1,
     "avoid_duplicates": True,
 }
 
@@ -49,17 +49,17 @@ class AtLeastThree(CostAndQuality):
         return 3 - x.sum()
 
 
-def run_population(evaluator, functions=None, **changes):
+def run_population(evaluator, **changes):
     config = build_config(
         **{
             "seed": 1,
-            "optimization_objective": "min max",
+            "objective": ("min", "max"),
             "population_size": 60,
             "max_generations": 60,
             **changes,
         }
     )
-    population = Population(config, evaluator, **(functions or {}))
+    population = Population(config, evaluator)
     population.run()
     return population
 
@@ -91,17 +91,17 @@ class TestPareto(TestCase):
 
     def test_fronts_are_consistent_with_the_dominance_of_individuals(self):
         random = np.random.RandomState(1)
-        for directions in ["min min", "max min", "max max min"]:
+        for directions in [("min", "min"), ("max", "min"), ("max", "max", "min")]:
             with self.subTest(directions=directions):
-                number = len(directions.split())
-                config = build_config(optimization_objective=directions)
+                number = len(directions)
+                config = build_config(objective=directions)
                 individuals = []
                 for i in range(60):
                     individual = Individual.create_random_individual(i, config)
                     individual.fitness = tuple(random.randint(0, 8, number))
                     individual.violation = float(max(0, random.randint(-5, 3)))
                     individuals.append(individual)
-                signs = [-1 if name == "max" else 1 for name in directions.split()]
+                signs = [-1 if name == "max" else 1 for name in directions]
                 fronts = get_fronts(
                     np.array([ind.fitness for ind in individuals]) * signs,
                     np.array([ind.violation for ind in individuals]),
@@ -122,7 +122,7 @@ class TestPareto(TestCase):
         )
 
     def test_dominance_of_individuals(self):
-        config = build_config(optimization_objective="min max")
+        config = build_config(objective=["min", "max"])
         for one, other, expected in [
             ((1, 5), (2, 4), True),
             ((1, 5), (1, 4), True),
@@ -148,10 +148,10 @@ class TestMultiobjective(TestCase):
             with self.subTest(evaluator=evaluator.__name__):
                 population = run_population(
                     evaluator,
-                    optimization_objective="min min",
+                    objective=("min", "min"),
                     crossover="blend",
-                    gene_min_value=0,
-                    gene_max_value=1,
+                    lower=0,
+                    upper=1,
                     max_generations=150,
                 )
                 first, second = np.array(get_fitness(population.pareto_front)).T
@@ -162,10 +162,10 @@ class TestMultiobjective(TestCase):
                 self.assertLess(np.diff(first).max(), 0.15)
 
     def test_all_the_front_of_a_binary_problem_is_found(self):
-        for selection in ["tournament", "rank", "order", "elitism", "random"]:
+        for selection in ["tournament", "rank", "order", Elitism(size=30), "random"]:
             with self.subTest(selection=selection):
                 population = run_population(
-                    CostAndQuality(), selection=selection, elitism_size=30, **BINARY
+                    CostAndQuality(), selection=selection, **BINARY
                 )
                 found = sorted(set(get_fitness(population.pareto_front)))
                 self.assertEqual(found, get_known_front())
@@ -174,7 +174,7 @@ class TestMultiobjective(TestCase):
         expected = run_population(CostAndQuality(), **BINARY)
         opposite = run_population(
             lambda x: (-(x @ COSTS), -(x @ QUALITIES)),
-            optimization_objective="max min",
+            objective=("max", "min"),
             **BINARY,
         )
         self.assertEqual(
@@ -223,15 +223,15 @@ class TestMultiobjective(TestCase):
             return genes
 
         changes = {
-            "optimization_objective": "min min",
-            "gene_min_value": 0,
-            "gene_max_value": 1,
+            "objective": ("min", "min"),
+            "lower": 0,
+            "upper": 1,
             "max_generations": 10,
         }
         plain, same, better = [
             np.array(
                 get_fitness(
-                    run_population(zdt1, {"local_search": search}, **changes).population
+                    run_population(zdt1, local_search=search, **changes).population
                 )
             )
             for search in [None, change_objective, improve]
@@ -258,28 +258,27 @@ class TestMultiobjective(TestCase):
             {"replacement": "random"},
             {"replacement": "only-offspring"},
             {"replacement": "elitist-stochastic"},
-            {"mutation_control": "adaptative"},
+            {"mutation": Uniform(adapt_every=5)},
             {"max_stagnation": 5},
         ]:
             with self.subTest(**changes):
-                config = build_config(optimization_objective="min max", **changes)
-                self.assertRaises(ConfigurationError, Population, config, zdt1)
+                self.assertRaises(
+                    ValueError, build_config, objective=["min", "max"], **changes
+                )
 
     def test_wrong_objectives_are_rejected(self):
-        for directions in ["min maximum", "minimum"]:
+        for directions in [("min", "maximum"), "minimum", ("min",)]:
             with self.subTest(directions=directions):
                 with self.assertRaises(ValueError):
-                    build_config(optimization_objective=directions)
+                    build_config(objective=directions)
 
     def test_wrong_number_of_values_is_rejected(self):
         for name, evaluator, directions in [
-            ("one value", sphere, "min min"),
-            ("three values", lambda x: (1, 2, 3), "min min"),
+            ("one value", sphere, ("min", "min")),
+            ("three values", lambda x: (1, 2, 3), ("min", "min")),
             ("only one objective", lambda x: (1, 2), "min"),
             ("batch, only one objective", BatchCostAndQuality(), "min"),
         ]:
             with self.subTest(name):
                 with self.assertRaises(ValueError):
-                    run_population(
-                        evaluator, **BINARY, optimization_objective=directions
-                    )
+                    run_population(evaluator, **BINARY, objective=directions)

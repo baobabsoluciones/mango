@@ -3,6 +3,7 @@ from unittest import TestCase
 
 import numpy as np
 
+from mango_genetic.config import Elitism, Tournament
 from mango_genetic.population import Population
 from mango_genetic.problem import Problem
 from mango_genetic.tests.test_operators import (
@@ -57,9 +58,9 @@ def run_knapsack(problem=None, **changes):
         **{
             "seed": 1,
             "encoding": "binary",
-            "gene_min_value": 0,
-            "gene_max_value": 1,
-            "optimization_objective": "max",
+            "lower": 0,
+            "upper": 1,
+            "objective": "max",
             "population_size": 50,
             "max_generations": 40,
             **changes,
@@ -89,7 +90,7 @@ class TestConstraints(TestCase):
                     ):
                         population = run_knapsack(
                             Knapsack(sign),
-                            optimization_objective=objective,
+                            objective=objective,
                             selection=selection,
                             replacement=replacement,
                             avoid_duplicates=True,
@@ -126,13 +127,12 @@ class TestConstraints(TestCase):
             ("min", [1, 3, 4, 2, 5, 0]),
             ("max", [4, 3, 1, 2, 5, 0]),
         ]:
-            for selection in SELECTIONS:
+            for selection in [Elitism(size=3), *SELECTIONS[1:]]:
                 with self.subTest(objective=objective, selection=selection):
                     population = build_population(
                         fitness,
-                        optimization_objective=objective,
+                        objective=objective,
                         selection=selection,
-                        elitism_size=3,
                         offspring_size=5000,
                         seed=1,
                     )
@@ -153,8 +153,8 @@ class TestConstraints(TestCase):
                 population = build_population(
                     [1, 9, 5],
                     [6, 7, 8],
-                    optimization_objective=objective,
-                    tournament_size=1,
+                    objective=objective,
+                    selection=Tournament(size=1),
                 )
                 config = population.config
                 population.offspring = build_individuals([6, 7, 8], config)
@@ -197,17 +197,17 @@ class TestConstraints(TestCase):
         config = build_config(
             seed=1,
             encoding="binary",
-            gene_min_value=0,
-            gene_max_value=1,
-            optimization_objective="max",
+            lower=0,
+            upper=1,
+            objective="max",
             max_generations=0,
             population_size=2,
+            local_search=remove_heaviest,
         )
         population = Population(
             config,
             Knapsack(),
             initial_solutions=[[1] * 10, [1] * 9 + [0]],
-            local_search=remove_heaviest,
         )
         population.run()
         self.assertTrue(population.best.is_feasible)

@@ -1,0 +1,19 @@
+objective = "min"
+population_size = 20
+max_generations = 100
+replacement = "elitist"
+crossover = "two-split"
+
+[encoding]
+type = "real"
+length = 10
+lower = -5.12
+upper = 5.12
+
+[selection]
+type = "tournament"
+size = 2
+
+[mutation]
+type = "uniform"
+rate = 0.8

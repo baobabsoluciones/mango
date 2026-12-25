@@ -2,19 +2,19 @@ from unittest import TestCase
 
 import numpy as np
 
+from mango_genetic.config import SBX, Polynomial
 from mango_genetic.individual import Individual
 from mango_genetic.population import Population
-from mango_genetic.shared.exceptions import ConfigurationError
 from mango_genetic.shared.random_source import RandomSource
 from mango_genetic.tests.test_operators import build_config, sphere
 
 
-def get_children(first, second, **changes):
+def get_children(first, second, eta=15, **changes):
     config = build_config(
         **{
             "seed": 1,
-            "crossover": "sbx",
-            "gene_length": len(first),
+            "crossover": SBX(eta=eta),
+            "length": len(first),
             "offspring_size": 4000,
             **changes,
         }
@@ -28,10 +28,8 @@ def get_children(first, second, **changes):
     return np.array([ind.genes for ind in population.offspring])
 
 
-def get_mutated(value, number=4000, **changes):
-    config = build_config(
-        **{"gene_length": 1, "real_mutation": "polynomial", **changes}
-    )
+def get_mutated(value, number=4000, eta=20, **changes):
+    config = build_config(**{"length": 1, "mutation": Polynomial(eta=eta), **changes})
     source = RandomSource(1)
     values = []
     for i in range(number):
@@ -57,9 +55,7 @@ class TestSbx(TestCase):
     def test_distribution_is_the_one_of_the_paper(self):
         for eta in [2, 15]:
             with self.subTest(eta=eta):
-                children = get_children(
-                    [-1], [1], sbx_eta=eta, gene_min_value=-1000, gene_max_value=1000
-                )
+                children = get_children([-1], [1], eta=eta, lower=-1000, upper=1000)
                 spread = np.abs(children[np.abs(children) != 1])
                 self.assertAlmostEqual((spread < 1).mean(), 0.5, delta=0.03)
                 for limit in [0.8, 0.95]:
@@ -72,27 +68,28 @@ class TestSbx(TestCase):
                     )
 
     def test_children_are_inside_the_bounds_without_being_moved_to_them(self):
-        children = get_children([-4.9, 5], [4, -5], sbx_eta=0)
+        children = get_children([-4.9, 5], [4, -5], eta=0)
         self.assertTrue(np.all(np.abs(children) <= 5))
         self.assertFalse(np.any(np.abs(children[:, 0]) == 5))
 
     def test_equal_and_fixed_genes_do_not_change(self):
-        children = get_children([3, 1, 0], [3, 2, 0], gene_max_value="5 5 0")
+        children = get_children([3, 1, 0], [3, 2, 0], upper=[5, 5, 0])
         np.testing.assert_array_equal(children[:, 0], 3)
         np.testing.assert_array_equal(children[:, 2], 0)
 
     def test_other_encodings_are_rejected(self):
         for encoding in ["integer", "binary", "permutation"]:
             with self.subTest(encoding=encoding):
-                config = build_config(crossover="sbx", encoding=encoding)
-                self.assertRaises(ConfigurationError, Population, config, sphere)
+                self.assertRaises(
+                    ValueError, build_config, crossover="sbx", encoding=encoding
+                )
 
 
 class TestPolynomialMutation(TestCase):
     def test_distribution_is_the_one_of_the_paper(self):
         for eta in [2, 20]:
             with self.subTest(eta=eta):
-                change = np.abs(get_mutated(0, polynomial_eta=eta)) / 10
+                change = np.abs(get_mutated(0, eta=eta)) / 10
                 for limit in [0.02, 0.1]:
                     expected = (1 - limit) ** (eta + 1) - 0.5 ** (eta + 1)
                     expected /= 1 - 0.5 ** (eta + 1)
@@ -103,28 +100,25 @@ class TestPolynomialMutation(TestCase):
     def test_values_are_inside_the_bounds(self):
         for value in [-5, -4.99, 0, 4.99, 5]:
             with self.subTest(value=value):
-                mutated = get_mutated(value, polynomial_eta=0)
+                mutated = get_mutated(value, eta=0)
                 self.assertTrue(np.all(np.abs(mutated) <= 5))
                 self.assertGreater(len(np.unique(mutated)), 1900)
 
     def test_fixed_genes_do_not_change(self):
-        mutated = get_mutated(2, 10, gene_min_value=2, gene_max_value=2)
+        mutated = get_mutated(2, 10, lower=2, upper=2)
         np.testing.assert_array_equal(mutated, 2)
 
     def test_uniform_is_the_default(self):
         np.testing.assert_array_equal(
-            get_mutated(0, 50, real_mutation=None),
-            get_mutated(0, 50, real_mutation="uniform"),
+            get_mutated(0, 50, mutation=None),
+            get_mutated(0, 50, mutation="uniform"),
         )
 
     def test_wrong_values_are_rejected(self):
-        for changes in [
-            {"real_mutation": "swap"},
-            {"polynomial_eta": -1},
-            {"sbx_eta": -1},
-        ]:
-            with self.subTest(**changes):
-                self.assertRaises(ValueError, build_config, **changes)
+        self.assertRaises(ValueError, build_config, mutation="swap")
+        for operator in [SBX, Polynomial]:
+            with self.subTest(operator=operator.__name__):
+                self.assertRaises(ValueError, operator, eta=-1)
 
     def test_both_operators_solve_a_problem(self):
         for objective, sign in [("min", 1), ("max", -1)]:
@@ -132,8 +126,8 @@ class TestPolynomialMutation(TestCase):
                 config = build_config(
                     seed=1,
                     crossover="sbx",
-                    real_mutation="polynomial",
-                    optimization_objective=objective,
+                    mutation="polynomial",
+                    objective=objective,
                     population_size=50,
                     max_generations=150,
                 )

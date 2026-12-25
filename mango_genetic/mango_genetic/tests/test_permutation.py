@@ -1,17 +1,14 @@
-from configparser import NoOptionError
 from unittest import TestCase
 
 import numpy as np
 
 from mango_genetic.individual import Individual
 from mango_genetic.population import Population
-from mango_genetic.shared.exceptions import ConfigurationError
 from mango_genetic.shared.random_source import RandomSource
 from mango_genetic.tests.test_operators import build_config
 
 CROSSOVERS = ["ox", "pmx"]
 MUTATIONS = ["swap", "insertion", "inversion"]
-BOUNDS = ["gene_min_value", "gene_max_value"]
 
 
 def distance_to_sorted(genes):
@@ -19,9 +16,7 @@ def distance_to_sorted(genes):
 
 
 def build_permutation_config(crossover="ox", **changes):
-    return build_config(
-        omit=BOUNDS, encoding="permutation", crossover=crossover, **changes
-    )
+    return build_config(encoding="permutation", crossover=crossover, **changes)
 
 
 class TestPermutation(TestCase):
@@ -36,13 +31,13 @@ class TestPermutation(TestCase):
             for mutation in MUTATIONS:
                 for gene_length in [2, 3, 10]:
                     with self.subTest(
-                        crossover=crossover, mutation=mutation, gene_length=gene_length
+                        crossover=crossover, mutation=mutation, length=gene_length
                     ):
                         config = build_permutation_config(
                             crossover,
-                            permutation_mutation=mutation,
-                            gene_length=gene_length,
-                            mutation_base_rate=0.8,
+                            mutation=mutation,
+                            length=gene_length,
+                            rate=0.8,
                             seed=1,
                         )
                         evaluated = []
@@ -62,12 +57,12 @@ class TestPermutation(TestCase):
                 with self.subTest(objective=objective, crossover=crossover):
                     config = build_permutation_config(
                         crossover,
-                        optimization_objective=objective,
-                        permutation_mutation="swap",
+                        objective=objective,
+                        mutation="swap",
                         population_size=100,
                         max_generations=100,
-                        mutation_base_rate=0.6,
-                        gene_length=8,
+                        rate=0.6,
+                        length=8,
                         seed=1,
                     )
                     population = Population(
@@ -113,9 +108,7 @@ class TestPermutation(TestCase):
             ("inversion", 1, 4, [0, 4, 3, 2, 1, 5]),
         ]:
             with self.subTest(mutation=mutation, origin=origin, target=target):
-                config = build_permutation_config(
-                    permutation_mutation=mutation, gene_length=6
-                )
+                config = build_permutation_config(mutation=mutation, length=6)
                 individual = Individual(genes=np.arange(6), config=config)
                 individual._mutate_permutation(FixedPositions(origin, target))
                 np.testing.assert_array_equal(individual.genes, expected)
@@ -123,20 +116,11 @@ class TestPermutation(TestCase):
     def test_default_mutation_is_inversion(self):
         results = []
         for mutation in [None, "inversion"]:
-            config = build_permutation_config(permutation_mutation=mutation)
+            config = build_permutation_config(mutation=mutation)
             individual = Individual(genes=np.arange(10), config=config)
             individual.mutate(mutation_prob=1, random_source=RandomSource(1))
             results.append(individual.genes)
         np.testing.assert_array_equal(*results)
-
-    def test_bounds_are_ignored(self):
-        config = build_config(encoding="permutation", crossover="ox", seed=1)
-        population = Population(config, distance_to_sorted)
-        population.run()
-        self.assert_permutations(population.population, 10)
-
-    def test_bounds_are_still_needed_for_other_encodings(self):
-        self.assertRaises(NoOptionError, build_config, omit=BOUNDS)
 
     def test_initial_solutions(self):
         solution = list(range(10))
@@ -159,10 +143,7 @@ class TestPermutation(TestCase):
             ("real", "pmx"),
         ]:
             with self.subTest(encoding=encoding, crossover=crossover):
-                config = build_config(encoding=encoding, crossover=crossover)
                 self.assertRaises(
-                    ConfigurationError, Population, config, distance_to_sorted
+                    ValueError, build_config, encoding=encoding, crossover=crossover
                 )
-        self.assertRaises(
-            ValueError, build_permutation_config, permutation_mutation="other"
-        )
+        self.assertRaises(ValueError, build_permutation_config, mutation="other")

@@ -2,7 +2,7 @@ from typing import Optional
 
 import numpy as np
 
-from mango_genetic.config import GeneticBaseConfig
+from mango_genetic.config import GeneticConfig
 from mango_genetic.shared.random_source import RandomSource
 
 
@@ -21,7 +21,7 @@ class Individual:
     :param parents: Tuple of parent individuals
     :type parents: tuple, optional
     :param config: Configuration object containing genetic algorithm parameters
-    :type config: GeneticBaseConfig, optional
+    :type config: GeneticConfig, optional
     """
 
     def __init__(self, genes=None, idx: int = 0, parents: tuple = None, config=None):
@@ -32,11 +32,9 @@ class Individual:
         self.parents_idx = None
         self.parents = parents
 
-        # Info to get from config file
-        self.encoding = self.config("encoding")
-        self.min_bound = self.config("gene_min_value")
-        self.max_bound = self.config("gene_max_value")
-        self.gene_length = self.config("gene_length")
+        self.encoding = config.encoding.type
+        self.min_bound, self.max_bound = config.encoding.bounds
+        self.gene_length = config.encoding.length
 
         self.genes = genes
 
@@ -102,7 +100,7 @@ class Individual:
         self._idx = value
 
     @property
-    def config(self) -> GeneticBaseConfig:
+    def config(self) -> GeneticConfig:
         """
         Get the configuration object for the individual.
 
@@ -110,17 +108,17 @@ class Individual:
         such as encoding type, bounds, and gene length.
 
         :return: Configuration object with genetic algorithm parameters
-        :rtype: GeneticBaseConfig
+        :rtype: GeneticConfig
         """
         return self._config
 
     @config.setter
-    def config(self, value: GeneticBaseConfig):
+    def config(self, value: GeneticConfig):
         """
         Set the configuration object for the individual.
 
         :param value: New configuration object
-        :type value: GeneticBaseConfig
+        :type value: GeneticConfig
         """
         self._config = value
 
@@ -233,7 +231,7 @@ class Individual:
     def create_random_individual(
         cls,
         idx: int,
-        config: GeneticBaseConfig,
+        config: GeneticConfig,
         random_source: Optional[RandomSource] = None,
     ) -> "Individual":
         """
@@ -245,14 +243,14 @@ class Individual:
         :param idx: Unique identifier for the new individual
         :type idx: int
         :param config: Configuration object containing genetic algorithm parameters
-        :type config: GeneticBaseConfig
+        :type config: GeneticConfig
         :param random_source: Random generators, the global ones by default
         :type random_source: RandomSource, optional
         :return: New individual with random genes
         :rtype: Individual
 
         Example:
-            >>> config = GeneticBaseConfig()
+            >>> config = GeneticConfig(...)
             >>> individual = Individual.create_random_individual(idx=0, config=config)
         """
         ind = cls(idx=idx, config=config)
@@ -384,13 +382,13 @@ class Individual:
         Mutate a permutation by changing the order of its genes.
 
         Two different positions are selected at random. Then, depending on the
-        parameter permutation_mutation:
+        mutation of the configuration:
 
         - 'swap': The genes in both positions are exchanged
         - 'insertion': The gene in one position is moved to the other
         - 'inversion': The order of the genes between both positions is reversed
         """
-        method = self.config("permutation_mutation", "inversion")
+        method = self.config.mutation.type
         origin, target = generator.sample(range(self.gene_length), 2)
         first, last = min(origin, target), max(origin, target)
 
@@ -406,14 +404,14 @@ class Individual:
         """
         Mutate a real-encoded gene.
 
-        A gene is selected at random. Then, depending on the parameter real_mutation:
+        A gene is selected at random. Its new value depends on the mutation:
 
         - 'uniform': The gene gets any value between its bounds
         - 'polynomial': The gene gets a value close to the current one
         """
         gene_position = generator.randint(0, self.gene_length - 1)
         bounds = self._get_gene_bounds(gene_position)
-        if self.config("real_mutation", "uniform") == "polynomial":
+        if self.config.mutation.type == "polynomial":
             self.genes[gene_position] = self._get_polynomial_value(
                 self.genes[gene_position], *bounds, generator
             )
@@ -426,7 +424,7 @@ class Individual:
         """
         Draw a value close to another one, with the polynomial mutation of Deb.
 
-        The higher polynomial_eta is, the closer the new value is. The distribution
+        The higher eta is, the closer the new value is. The distribution
         takes the bounds into account, so the result is always between them.
 
         :param value: Current value of the gene
@@ -443,7 +441,7 @@ class Individual:
         if value_range == 0:
             return value
 
-        power = self.config("polynomial_eta", 20.0) + 1
+        power = self.config.mutation.eta + 1
         draw = generator.random()
         if draw < 0.5:
             to_bound = 1 - (value - min_bound) / value_range
@@ -474,7 +472,7 @@ class Individual:
         if self.violation != other.violation:
             return self.violation < other.violation
 
-        directions = np.atleast_1d(self.config("optimization_objective"))
+        directions = np.atleast_1d(self.config.objective)
         signs = np.where(directions == "max", -1, 1)
         difference = signs * np.subtract(self.fitness, other.fitness)
         return bool(np.all(difference <= 0) and np.any(difference < 0))

@@ -1,0 +1,19 @@
+objective = "min"
+population_size = 50
+max_generations = 300
+replacement = "elitist"
+selection = "roulette"
+
+[encoding]
+type = "real"
+length = 100
+lower = -32.768
+upper = 32.768
+
+[crossover]
+type = "blend"
+expansion = 0.5
+
+[mutation]
+type = "uniform"
+rate = 0.2

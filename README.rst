@@ -47,7 +47,8 @@ Quick Start
    from mango_calendar import get_calendar
    
    # Genetic algorithms
-   from mango_genetic import Population, GeneticBaseConfig
+   from mango_genetic.config import GeneticConfig
+   from mango_genetic.population import Population
    
    # Time series analysis
    from mango_time_series import TimeSeriesAnalyzer

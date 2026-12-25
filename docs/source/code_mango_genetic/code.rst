@@ -16,11 +16,8 @@ Here we have the code documentation for the main classes of the genetic algorith
     :private-members:
 
 
-.. autoclass:: mango_genetic.config.GeneticBaseConfig
-    :members:
-    :undoc-members:
-    :private-members:
-    :show-inheritance:
+.. autoclass:: mango_genetic.config.GeneticConfig
+    :members: from_toml, is_multiobjective, number_of_children
 
 .. autoclass:: mango_genetic.problem.Problem
     :members:
@@ -32,4 +29,14 @@ There is also some other helper classes that are used by the genetic algorithm t
 
 .. autoclass:: mango_genetic.shared.exceptions.GeneticDiversity
 
-.. autoclass:: mango_genetic.shared.exceptions.ConfigurationError
+Encodings
+=========
+
+.. automodule:: mango_genetic.config.encodings
+    :members: Real, Integer, Binary, Permutation
+
+Operators
+=========
+
+.. automodule:: mango_genetic.config.operators
+    :members: RandomSelection, Elitism, Rank, Order, Roulette, Tournament, OneSplit, TwoSplit, Mask, Linear, Flat, Blend, Gaussian, SBX, OX, PMX, CustomCrossover, Uniform, Polynomial, Flip, Swap, Insertion, Inversion, CustomMutation, LocalSearch

@@ -136,7 +136,7 @@ Then the first child gets generated from randomly sampling from a uniform distri
 .. math::
     [\text{min}(\text{parent}_1, \text{parent}_2) - \alpha \cdot \text{interval}, \text{max}(\text{parent}_1, \text{parent}_2) + \alpha \cdot \text{interval}]
 
-Where :math:`\alpha` is a parameter that controls the expansion of the interval and is set to 0.1 by default. To change its value we have to change the parameter :attr:`blend_expansion<mango_genetic.population.Population.blend_expansion>`.
+Where :math:`\alpha` is a parameter that controls the expansion of the interval and is set to 0.1 by default. To change its value use ``Blend(expansion=0.5)``.
 
 .. tip::
     If the parameter is set to 0 then the first child is generated in the same way as the flat crossover.
@@ -200,7 +200,7 @@ This crossover was proposed by Deb and Agrawal :cite:p:`deb1995simulated`. In th
 .. math::
     \text{child} = \frac{\text{parent}_1 + \text{parent}_2 \pm \beta \cdot |\text{parent}_1 - \text{parent}_2|}{2}
 
-Where :math:`\beta` is a random value close to 1, so the children are usually close to one of the parents. The parameter :attr:`sbx_eta` controls how close: with a high value the search is more local. The distribution of :math:`\beta` depends on the bounds, so the children never exceed them.
+Where :math:`\beta` is a random value close to 1, so the children are usually close to one of the parents. The parameter ``eta`` controls how close: with a high value the search is more local. The distribution of :math:`\beta` depends on the bounds, so the children never exceed them.
 
 It is usually combined with the ``polynomial`` mutation, as in NSGA-II.
 
@@ -252,12 +252,4 @@ This crossover process is implemented in the method: :meth:`pmx_crossover<mango_
 Custom crossover
 ~~~~~~~~~~~~~~~~
 
-Any other crossover can be used by giving a function when creating the population. See :doc:`usage` for more information.
-
-Morphology crossover
-~~~~~~~~~~~~~~~~~~~~
-
-This crossover method is not yet implemented on mango.
-
-
-
+Any other crossover can be used by using a function as ``crossover`` in the configuration. See :doc:`usage` for more information.

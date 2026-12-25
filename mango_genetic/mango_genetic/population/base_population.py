@@ -2,18 +2,14 @@ import logging
 from collections import Counter
 from math import sqrt
 from time import monotonic
-from typing import Callable, Iterable, Optional, Union
+from typing import Iterable, Optional, Union
 
 import numpy as np
-from mango_genetic.config import GeneticBaseConfig
-from mango_genetic.const import (
-    MULTIOBJECTIVE_SELECTION_METHODS,
-    PERMUTATION_CROSSOVER_METHODS,
-)
+from mango_genetic.config import GeneticConfig
 from mango_genetic.individual import Individual
 from mango_genetic.problem import Problem
 from mango_genetic.shared.evaluation import FitnessEvaluator
-from mango_genetic.shared.exceptions import GeneticDiversity, ConfigurationError
+from mango_genetic.shared.exceptions import GeneticDiversity
 from mango_genetic.shared.pareto import get_crowding_distance, get_fronts
 from mango_genetic.shared.random_source import RandomSource
 
@@ -29,37 +25,18 @@ class Population:
     Supports various selection methods, crossover operators, and mutation strategies.
 
     :param config: Configuration object containing genetic algorithm parameters
-    :type config: GeneticBaseConfig
+    :type config: GeneticConfig
     :param evaluator: Function or class for evaluating individual fitness
     :type evaluator: Union[callable, Problem]
     :param initial_solutions: Genes of known solutions to include in the first
         population. The rest of the population is generated randomly
     :type initial_solutions: Iterable[numpy.ndarray], optional
-    :param crossover: Function that receives the genes of two parents and a random
-        generator, and returns the genes of one or more children. It is used instead of
-        the crossover of the configuration
-    :type crossover: Callable, optional
-    :param mutation: Function that receives the genes of an individual and a random
-        generator, and returns the new genes. It is used instead of the mutation of the
-        encoding, and called at most once for each child, with a probability equal to
-        the mutation rate
-    :type mutation: Callable, optional
-    :param repair: Function that receives the genes of an individual and returns valid
-        ones. It is applied to every solution before calculating its fitness
-    :type repair: Callable, optional
-    :param local_search: Function that receives the genes of an individual and returns
-        the genes of a similar one with better fitness. It is applied to the best new
-        individuals of each generation, and its result is only used if it is better
-    :type local_search: Callable, optional
-
-    The random generator has the methods of ``numpy.random``. If the functions only use
-    that one, the results can be reproduced with a seed.
 
     After running, ``best`` has the best individual found and ``stop_reason`` tells why
     the algorithm stopped: ``max_generations``, ``time_limit``, ``stagnation`` or
     ``diversity``.
 
-    If optimization_objective has several values, the population evolves with NSGA-II.
+    If there are several objectives, the population evolves with NSGA-II.
     Then there is not a single best individual, so ``best`` is None and the solutions
     are in ``pareto_front``.
 
@@ -85,19 +62,15 @@ class Population:
         config,
         evaluator,
         initial_solutions: Optional[Iterable[np.ndarray]] = None,
-        crossover: Optional[Callable] = None,
-        mutation: Optional[Callable] = None,
-        repair: Optional[Callable] = None,
-        local_search: Optional[Callable] = None,
     ):
         # General configuration
         self.config = config
         self.evaluator = evaluator
         self.generation = 1
-        self.max_generations = self.config("max_generations")
-        self.population_size = self.config("population_size")
-        self._optimization_objective = self.config("optimization_objective")
-        self._is_multiobjective = isinstance(self._optimization_objective, tuple)
+        self.max_generations = config.max_generations
+        self.population_size = config.population_size
+        self._optimization_objective = config.objective
+        self._is_multiobjective = config.is_multiobjective
         self._is_started = False
         self.history = []
         self._count_evaluations = 0
@@ -110,152 +83,47 @@ class Population:
         self.offspring = np.array([], dtype=Individual)
         self.best = None
         self._count_individuals = 0
-        self._gene_length = self.config("gene_length")
-        self._encoding = self.config("encoding")
+        self._gene_length = config.encoding.length
+        self._encoding = config.encoding.type
 
         # run control params
-        seed = self.config("seed", -1)
-        self._random = RandomSource(seed if seed >= 0 else None)
-        self._time_limit = self.config("time_limit", 0)
-        self._max_stagnation = self.config("max_stagnation", 0)
+        self._random = RandomSource(config.seed)
         self._stagnant_generations = 0
         self.stop_reason = None
-        self._workers = self.config("workers", 1)
-        self._log_interval = self.config("log_interval", 0)
         self._fitness_evaluator = None
 
-        # selection params
-        self._selection_type = self.config("selection")
-        self._elitism_size = self.config("elitism_size")
-        self._tournament_size = self.config("tournament_size")
-        self._rank_pressure = self.config("rank_pressure")
-
-        # crossover params
-        self._custom_crossover = crossover
-        self._crossover_type = "custom" if crossover else self.config("crossover")
-        self._offspring_size = self.config("offspring_size") or self.population_size
-        self._blend_expansion = self.config("blend_expansion")
-        self._sbx_eta = self.config("sbx_eta", 15.0)
-        self._morphology_parents = self.config("morphology_parents")
-
-        # mutation params
-        self._custom_mutation = mutation
-        self._custom_repair = repair
-        self._mutation_type = self.config("mutation_control")
-        self._mutation_rate = self.config("mutation_base_rate")
+        # operators params
+        self._selection = config.selection
+        self._crossover = config.crossover
+        self._offspring_size = config.number_of_children
+        self._mutation = config.mutation
+        self._mutation_rate = self._get_mutation_rate()
         self._coefficient_variation = None
-        self._generation_adaptative = self.config("generation_adaptative")
-
-        if self._mutation_type == "gene-based":
-            """
-            Based on a proposal by Kenneth De Jong (1975)
-            """
-            self._mutation_rate = 1 / self._gene_length
-        elif self._mutation_type == "population-based":
-            """
-            Based on the proposal by Schaffer (1989) on A Study of Control Parameters Affecting Online Performance
-            of Genetic Algorithms for Function Optimization
-            """
-            self._mutation_rate = 1 / (
-                pow(self.population_size, 0.9318) * pow(self._gene_length, 0.4535)
-            )
-
-        # local search params
-        self._local_search = local_search
-        self._local_search_size = self.config("local_search_size", 1)
-        self._local_search_interval = self.config("local_search_interval", 1)
-
-        # replacement params
-        self._replacement_type = self.config("replacement")
-        self._avoid_duplicates = self.config("avoid_duplicates", False)
-
-        if self._encoding != "real" and self._crossover_type in [
-            "blend",
-            "linear",
-            "flat",
-            "gaussian",
-            "sbx",
-        ]:
-            raise ConfigurationError(
-                f"Encoding {self._encoding} not supported for crossover type {self._crossover_type}"
-            )
-
-        if self._custom_crossover is None and (self._encoding == "permutation") != (
-            self._crossover_type in PERMUTATION_CROSSOVER_METHODS
-        ):
-            raise ConfigurationError(
-                f"Encoding {self._encoding} not supported for crossover type "
-                f"{self._crossover_type}. The encoding permutation has to be used with "
-                f"one of these crossover types: {PERMUTATION_CROSSOVER_METHODS}"
-            )
-
-        if (
-            self._selection_type == "tournament"
-            and not 1 <= self._tournament_size <= self.population_size
-        ):
-            raise ConfigurationError(
-                f"tournament_size ({self._tournament_size}) should be between 1 and "
-                f"population_size ({self.population_size})"
-            )
-
-        min_gene_length = {"one-split": 2, "two-split": 3, "ox": 2, "pmx": 2}.get(
-            self._crossover_type, 1
-        )
-        if self._gene_length < min_gene_length:
-            raise ConfigurationError(
-                f"Crossover type {self._crossover_type} needs at least {min_gene_length} "
-                f"genes, but gene_length is {self._gene_length}"
-            )
-
-        if self._is_multiobjective:
-            self._check_multiobjective_config()
-
-        if self._replacement_type == "only-offspring" and self._avoid_duplicates:
-            raise ConfigurationError(
-                "avoid_duplicates can not be used with replacement type only-offspring, "
-                "as there may not be enough different offspring"
-            )
-
-        if (
-            self._replacement_type == "only-offspring"
-            and self._offspring_size < self.population_size
-        ):
-            raise ConfigurationError(
-                f"Replacement type only-offspring needs offspring_size "
-                f"({self._offspring_size}) to be at least population_size "
-                f"({self.population_size})"
-            )
+        self._local_search = config.local_search
+        self._replacement_type = config.replacement
+        self._avoid_duplicates = config.avoid_duplicates
 
         self._initial_solutions = self._check_initial_solutions(
             [] if initial_solutions is None else initial_solutions
         )
 
-    def _check_multiobjective_config(self):
+    def _get_mutation_rate(self) -> float:
         """
-        Check that the configuration can be used with several objectives.
+        Get the initial mutation rate.
 
-        :raises ConfigurationError: If any of the parameters needs a single fitness
-            value for each individual
+        :return: The rate of the configuration, or the one calculated from the number of
+            genes, as proposed by De Jong (1975), or also from the size of the
+            population, as proposed by Schaffer (1989)
+        :rtype: float
         """
-        for name, value, allowed in [
-            ("selection", self._selection_type, MULTIOBJECTIVE_SELECTION_METHODS),
-            ("replacement", self._replacement_type, ["elitist"]),
-            (
-                "mutation_control",
-                self._mutation_type,
-                ["static", "gene-based", "population-based"],
-            ),
-        ]:
-            if value not in allowed:
-                raise ConfigurationError(
-                    f"{name} can not be {value} with several objectives. It has to be "
-                    f"one of the following: {allowed}"
-                )
-        if self._max_stagnation:
-            raise ConfigurationError(
-                "max_stagnation can not be used with several objectives, as there is "
-                "not a single best solution. Use max_generations or time_limit"
+        rate = self._mutation.rate
+        if rate == "gene-based":
+            return 1 / self._gene_length
+        if rate == "population-based":
+            return 1 / (
+                pow(self.population_size, 0.9318) * pow(self._gene_length, 0.4535)
             )
+        return rate
 
     # -------------------
     # Property methods
@@ -288,17 +156,17 @@ class Population:
         such as population size, encoding type, selection method, etc.
 
         :return: Configuration object with genetic algorithm parameters
-        :rtype: GeneticBaseConfig
+        :rtype: GeneticConfig
         """
         return self._config
 
     @config.setter
-    def config(self, value: GeneticBaseConfig):
+    def config(self, value: GeneticConfig):
         """
         Set the configuration object for the genetic algorithm.
 
         :param value: New configuration object
-        :type value: GeneticBaseConfig
+        :type value: GeneticConfig
         """
         self._config = value
 
@@ -341,9 +209,7 @@ class Population:
         If the configuration has more than one worker, the processes that calculate
         the fitness are open during the whole run.
         """
-        with FitnessEvaluator(
-            self.evaluator, self._workers, self._local_search
-        ) as fitness_evaluator:
+        with self._create_evaluator(self.config.workers) as fitness_evaluator:
             self._fitness_evaluator = fitness_evaluator
             self._start_time = monotonic()
             log.info(
@@ -360,10 +226,23 @@ class Population:
             state = self._describe(self.history[-1]) if self.history else ""
             log.info("Stopped by %s. %s", self.stop_reason, state)
 
+    def _create_evaluator(self, workers: int = 1) -> FitnessEvaluator:
+        """
+        Create the object that evaluates and improves the solutions.
+
+        :param workers: Number of processes
+        :type workers: int
+        :return: The evaluator
+        :rtype: FitnessEvaluator
+        """
+        local_search = self._local_search and self._local_search.function
+        return FitnessEvaluator(self.evaluator, workers, local_search)
+
     def _evolve(self):
         """
         Create the first population, if needed, and evolve it until it has to stop.
         """
+        time_limit = self.config.time_limit
         self.stop_reason = None
         self._stagnant_generations = 0
 
@@ -381,7 +260,7 @@ class Population:
 
         while self.generation <= self.max_generations:
             running_time = monotonic() - self._start_time
-            if self._time_limit and running_time >= self._time_limit:
+            if time_limit is not None and running_time >= time_limit:
                 self.stop_reason = "time_limit"
                 return
 
@@ -396,7 +275,10 @@ class Population:
             self.mutate()
             self._repair(self.offspring)
             self.update_population()
-            if self.generation % self._local_search_interval == 0:
+            if (
+                self._local_search
+                and self.generation % self._local_search.interval == 0
+            ):
                 self._improve(self.offspring)
             previous_best = self.best
             self.update_best()
@@ -441,7 +323,8 @@ class Population:
             record["front_size"] = len(self.pareto_front)
         self.history.append(record)
 
-        if self._log_interval and generation % self._log_interval == 0:
+        log_interval = self.config.log_interval
+        if log_interval is not None and generation % log_interval == 0:
             log.info(self._describe(record))
 
     def _summarize_fitness(self, fitness_values: list) -> tuple:
@@ -547,8 +430,7 @@ class Population:
                 f"is {self.population_size}"
             )
 
-        min_value = self.config("gene_min_value")
-        max_value = self.config("gene_max_value")
+        min_value, max_value = self.config.encoding.bounds
         for i, genes in enumerate(solutions):
             genes = self._check_genes(f"Initial solution {i}", genes)
             if self._encoding != "permutation":
@@ -617,19 +499,19 @@ class Population:
         - Tournament: Selection through tournament competition
         - Boltzmann: Temperature-based selection (not implemented)
         """
-        if self._selection_type == "random":
+        if self._selection.type == "random":
             self._random_selection()
-        elif self._selection_type == "elitism":
+        elif self._selection.type == "elitism":
             self._elitism_selection()
-        elif self._selection_type == "rank":
+        elif self._selection.type == "rank":
             self._rank_selection()
-        elif self._selection_type == "order":
+        elif self._selection.type == "order":
             self._order_selection()
-        elif self._selection_type == "roulette":
+        elif self._selection.type == "roulette":
             self._roulette_selection()
-        elif self._selection_type == "tournament":
+        elif self._selection.type == "tournament":
             self._tournament_selection()
-        elif self._selection_type == "boltzmann":
+        elif self._selection.type == "boltzmann":
             self._boltzmann_selection()
         else:
             raise NotImplementedError("Selection method not implemented")
@@ -653,37 +535,33 @@ class Population:
         - SBX: Simulated binary crossover (real encoding only)
         - OX: Order crossover (permutation encoding only)
         - PMX: Partially mapped crossover (permutation encoding only)
-        - Morphology: Morphological crossover (not implemented)
 
-        If a crossover function was given when creating the population, it is used
-        instead.
+        If the crossover of the configuration is a function, it is used instead.
         """
         self.offspring = list(self.offspring)
 
-        if self._custom_crossover is not None:
+        if self._crossover.type == "custom":
             self._function_crossover()
-        elif self._crossover_type == "one-split":
+        elif self._crossover.type == "one-split":
             self._one_split_crossover()
-        elif self._crossover_type == "two-split":
+        elif self._crossover.type == "two-split":
             self._two_split_crossover()
-        elif self._crossover_type == "mask":
+        elif self._crossover.type == "mask":
             self._mask_crossover()
-        elif self._crossover_type == "linear":
+        elif self._crossover.type == "linear":
             self._linear_crossover()
-        elif self._crossover_type == "flat":
+        elif self._crossover.type == "flat":
             self._flat_crossover()
-        elif self._crossover_type == "blend":
+        elif self._crossover.type == "blend":
             self._blend_crossover()
-        elif self._crossover_type == "gaussian":
+        elif self._crossover.type == "gaussian":
             self._gaussian_crossover()
-        elif self._crossover_type == "sbx":
+        elif self._crossover.type == "sbx":
             self._sbx_crossover()
-        elif self._crossover_type == "ox":
+        elif self._crossover.type == "ox":
             self._ox_crossover()
-        elif self._crossover_type == "pmx":
+        elif self._crossover.type == "pmx":
             self._pmx_crossover()
-        elif self._crossover_type == "morphology":
-            self._morphology_crossover()
         else:
             raise NotImplementedError("Crossover method not implemented")
 
@@ -699,9 +577,9 @@ class Population:
         the mutation rate is updated based on population diversity before
         applying mutations.
         """
-        if self._mutation_type in ["static", "gene-based", "population-based"]:
+        if self._mutation.adapt_every is None:
             self._base_mutation()
-        elif self._mutation_type == "adaptative":
+        else:
             self._adaptative_mutation()
 
     def update_population(self):
@@ -787,7 +665,8 @@ class Population:
             self.stop_reason = "diversity"
             return True
 
-        if self._max_stagnation and self._stagnant_generations >= self._max_stagnation:
+        max_stagnation = self.config.max_stagnation
+        if max_stagnation is not None and self._stagnant_generations >= max_stagnation:
             self.stop_reason = "stagnation"
             return True
 
@@ -811,7 +690,7 @@ class Population:
         """
         Perform elitism selection based on fitness ranking.
 
-        Selects only the k-best individuals (where k is the elitism_size parameter)
+        Selects only the k-best individuals (where k is the size parameter)
         for crossover. The best k individuals have equal selection probability,
         while all others have zero probability.
 
@@ -819,7 +698,7 @@ class Population:
         to the population size.
         """
         self.population = self.population[self._best_first(self.population)]
-        elite = min(self._elitism_size, self.population_size)
+        elite = min(self._selection.size, self.population_size)
         self.selection_probs = np.zeros(self.population_size)
         self.selection_probs[:elite] = 1 / elite
 
@@ -833,8 +712,8 @@ class Population:
         """
         self.population = self.population[self._best_first(self.population)]
         self.selection_probs = (
-            self._rank_pressure
-            - (2 * self._rank_pressure - 2)
+            self._selection.pressure
+            - (2 * self._selection.pressure - 2)
             * np.arange(self.population_size)
             / (self.population_size - 1)
         ) / self.population_size
@@ -902,9 +781,9 @@ class Population:
             each row
         :rtype: numpy.ndarray
         """
-        tournaments = np.empty((number, self._tournament_size), dtype=int)
-        first = self.population_size - self._tournament_size
-        for column in range(self._tournament_size):
+        tournaments = np.empty((number, self._selection.size), dtype=int)
+        first = self.population_size - self._selection.size
+        for column in range(self._selection.size):
             last = first + column
             drawn = self._random.numpy.randint(0, last + 1, number)
             repeated = (tournaments[:, :column] == drawn[:, None]).any(axis=1)
@@ -1097,7 +976,7 @@ class Population:
         Implement Blend crossover as proposed by Eshelman and Schaffer (1993).
 
         Creates two offspring using an extended interval around the parent genes.
-        The blend_expansion parameter controls the expansion: 0 equals flat crossover,
+        The expansion parameter controls the expansion: 0 equals flat crossover,
         0.5 equals linear crossover intervals (with random selection).
 
         The first offspring is randomly generated in the expanded interval,
@@ -1113,8 +992,8 @@ class Population:
             interval = max_c - min_c
 
             offspring_1 = self._random.numpy.uniform(
-                min_c - interval * self._blend_expansion,
-                max_c + interval * self._blend_expansion,
+                min_c - interval * self._crossover.expansion,
+                max_c + interval * self._crossover.expansion,
             )
 
             offspring_2 = p1.genes + p2.genes - offspring_1
@@ -1185,13 +1064,12 @@ class Population:
 
         Creates two offspring. Each gene is crossed with a probability of 0.5, and the
         rest are copied from the parents. The values of a crossed gene are at the same
-        distance from both parents on average, and the higher sbx_eta is, the closer
+        distance from both parents on average, and the higher eta is, the closer
         they are to them. The distribution takes the bounds into account.
 
         Note: This method is only applicable for real-valued encoding.
         """
-        min_bound = self.config("gene_min_value")
-        max_bound = self.config("gene_max_value")
+        min_bound, max_bound = self.config.encoding.bounds
 
         while len(self.offspring) < self._offspring_size:
             p1, p2 = self._select_parents()
@@ -1231,7 +1109,7 @@ class Population:
         :return: Spread of each gene
         :rtype: numpy.ndarray
         """
-        power = self._sbx_eta + 1
+        power = self._crossover.eta + 1
         scaled = draw * (2 - (1 + 2 * margin) ** -power)
         return np.where(scaled <= 1, scaled, 1 / (2 - scaled)) ** (1 / power)
 
@@ -1338,15 +1216,6 @@ class Population:
             repeated = outside & in_segment[child]
         return child
 
-    def _morphology_crossover(self):
-        """
-        Perform morphological crossover (not implemented).
-
-        This method is not yet implemented. Morphological crossover would
-        use morphological operations to combine parent genetic information.
-        """
-        raise NotImplementedError("Morphology crossover not implemented")
-
     def _function_crossover(self):
         """
         Create the offspring with the crossover function given by the user.
@@ -1356,7 +1225,7 @@ class Population:
         """
         while len(self.offspring) < self._offspring_size:
             p1, p2 = self._select_parents()
-            children = self._custom_crossover(
+            children = self._crossover.function(
                 p1.genes.copy(), p2.genes.copy(), self._random.numpy
             )
             if isinstance(children, np.ndarray) and children.ndim == 1:
@@ -1413,7 +1282,7 @@ class Population:
         mutation function was given when creating the population, it is used instead of
         the mutation of the encoding.
         """
-        if self._custom_mutation is not None:
+        if self._mutation.type == "custom":
             self._function_mutation()
             return
 
@@ -1432,7 +1301,7 @@ class Population:
             if generator.random_sample() < self._mutation_rate:
                 ind.genes = self._check_genes(
                     "The result of the mutation function",
-                    self._custom_mutation(ind.genes.copy(), generator),
+                    self._mutation.function(ind.genes.copy(), generator),
                 )
 
     def _repair(self, individuals: Iterable[Individual]):
@@ -1444,12 +1313,12 @@ class Population:
         :raises ValueError: If the function returns genes that are not valid for the
             encoding
         """
-        if self._custom_repair is None:
+        if self.config.repair is None:
             return
         for ind in individuals:
             ind.genes = self._check_genes(
                 "The result of the repair function",
-                self._custom_repair(ind.genes.copy()),
+                self.config.repair(ind.genes.copy()),
             )
 
     def _adaptative_mutation(self):
@@ -1462,7 +1331,7 @@ class Population:
         is capped at 0.9 to prevent excessive mutation.
         """
 
-        if self.generation % self._generation_adaptative == 0:
+        if self.generation % self._mutation.adapt_every == 0:
             temp_cv = self._calculate_coefficient_variation()
 
             if temp_cv < self._coefficient_variation:
@@ -1521,7 +1390,7 @@ class Population:
         """
         pending = [ind for ind in population if ind.fitness is None]
         self._count_evaluations += len(pending)
-        evaluate = self._fitness_evaluator or FitnessEvaluator(self.evaluator)
+        evaluate = self._fitness_evaluator or self._create_evaluator()
         results = evaluate([ind.genes for ind in pending])
         for ind, (fitness, violation) in zip(pending, results):
             ind.fitness = self._check_fitness(fitness)
@@ -1543,7 +1412,7 @@ class Population:
             if np.ndim(fitness) > 0:
                 raise ValueError(
                     "The fitness has several values, but there is only one objective. "
-                    "Set one direction for each of them in optimization_objective"
+                    "Set one direction for each of them in objective"
                 )
             return fitness
 
@@ -1574,10 +1443,8 @@ class Population:
             return
 
         best_first = self._best_first(individuals)
-        selected = individuals[best_first[: self._local_search_size]]
-        evaluator = self._fitness_evaluator or FitnessEvaluator(
-            self.evaluator, local_search=self._local_search
-        )
+        selected = individuals[best_first[: self._local_search.size]]
+        evaluator = self._fitness_evaluator or self._create_evaluator()
         improved = [
             Individual(
                 genes=self._check_genes("The result of the local search", genes),
