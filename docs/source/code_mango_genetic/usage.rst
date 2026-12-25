@@ -442,6 +442,7 @@ Besides, the fitness of the last solutions is remembered, so the same solution i
 There are some things to take into account when using several processes:
 
 - The function or the :class:`Problem<mango_genetic.problem.Problem>` has to be defined in a module, not inside another function, and on Windows and macOS the code that runs the genetic algorithm has to be inside ``if __name__ == "__main__":``.
+- The solutions that take more than 10 milliseconds are sent to the processes one by one, so the processes are always busy even if some solutions are much slower than others. The faster ones are sent in groups, because sending them takes longer than calculating them. It is decided automatically with the time of the previous generation.
 - Each process has its own copy of the problem, so changes made to it or to the genes while calculating the fitness are lost.
 - The fitness has to depend only on the genes. If it uses random numbers the results can not be reproduced.
 

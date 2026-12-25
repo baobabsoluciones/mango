@@ -1,7 +1,8 @@
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeoutError
 from functools import partial
-from time import monotonic
+from math import ceil
+from time import monotonic, perf_counter
 from typing import Callable, List, Optional, Union
 
 import numpy as np
@@ -9,6 +10,8 @@ import numpy as np
 from mango_genetic.problem import Evaluation, Problem
 
 CHUNKS_PER_WORKER = 4
+MIN_CHUNK_SECONDS = 0.01
+MAX_FIRST_CHUNKS = 200
 
 _worker_evaluator = None
 _worker_local_search = None
@@ -113,17 +116,19 @@ def _start_worker(
     _worker_local_search = local_search
 
 
-def _evaluate_in_worker(genes: List[np.ndarray]) -> list:
+def _evaluate_in_worker(genes: List[np.ndarray]) -> tuple:
     """
     Evaluate several solutions with the evaluator of the worker.
 
     :param genes: Genes of each solution
     :type genes: List[numpy.ndarray]
-    :return: Tuple with the fitness, the violation and the data of each solution, in the
-        same order
-    :rtype: list
+    :return: List with the fitness, the violation and the data of each solution, in the
+        same order, and time in seconds
+    :rtype: tuple
     """
-    return evaluate(_worker_evaluator, genes)
+    start = perf_counter()
+    results = evaluate(_worker_evaluator, genes)
+    return results, perf_counter() - start
 
 
 def _improve_in_worker(genes: np.ndarray) -> np.ndarray:
@@ -144,6 +149,11 @@ class FitnessEvaluator:
 
     It has to be used as a context manager, so the processes are closed at the end.
 
+    The solutions are sent to the processes in chunks. If they are slow to evaluate they
+    are sent one by one, so that no process has to wait for another one with several slow
+    solutions. If they are fast the chunks are bigger, because sending each of them takes
+    more than the evaluation.
+
     :param evaluator: Function or Problem that calculates the fitness
     :type evaluator: Union[Callable, Problem]
     :param workers: Number of processes. With 1 the current process is used
@@ -163,6 +173,7 @@ class FitnessEvaluator:
         self._workers = workers
         self._local_search = local_search
         self._executor = None
+        self._seconds_per_solution = None
 
     def __enter__(self):
         if self._workers > 1:
@@ -200,7 +211,7 @@ class FitnessEvaluator:
             return []
 
         if self._executor is not None:
-            size = -(-len(genes) // (self._workers * CHUNKS_PER_WORKER))
+            size = self._get_chunk_size(len(genes))
         elif deadline is None or self._is_batch():
             size = len(genes)
         else:
@@ -208,15 +219,40 @@ class FitnessEvaluator:
         chunks = [genes[i : i + size] for i in range(0, len(genes), size)]
 
         if self._executor is None:
-            function = partial(evaluate, self._evaluator)
+            results = self._map(partial(evaluate, self._evaluator), chunks, deadline)
         else:
-            function = _evaluate_in_worker
-        results = self._map(function, chunks, deadline)
+            answers = self._map(_evaluate_in_worker, chunks, deadline)
+            finished = [answer for answer in answers if answer is not None]
+            self._seconds_per_solution = sum(seconds for _, seconds in finished) / sum(
+                len(values) for values, _ in finished
+            )
+            results = [answer and answer[0] for answer in answers]
         return [
             result
             for chunk, values in zip(chunks, results)
             for result in (values or [None] * len(chunk))
         ]
+
+    def _get_chunk_size(self, number: int) -> int:
+        """
+        Get how many solutions are sent together to a process.
+
+        It depends on the time of the previous evaluations. In the first call it is not
+        known, so the chunks are small to not waste time if the evaluations are slow.
+
+        :param number: Number of solutions to evaluate
+        :type number: int
+        :return: Size of the chunks
+        :rtype: int
+        """
+        biggest = ceil(number / (self._workers * CHUNKS_PER_WORKER))
+        if self._is_batch():
+            return biggest
+        if self._seconds_per_solution is None:
+            return min(biggest, ceil(number / MAX_FIRST_CHUNKS))
+        if self._seconds_per_solution * biggest <= MIN_CHUNK_SECONDS:
+            return biggest
+        return ceil(MIN_CHUNK_SECONDS / self._seconds_per_solution)
 
     def _is_batch(self) -> bool:
         """
