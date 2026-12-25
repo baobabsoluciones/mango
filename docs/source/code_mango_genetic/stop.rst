@@ -7,7 +7,7 @@ The following conditions will cause the algorithm to stop:
 - ``time_limit``: the run takes longer than ``time_limit`` seconds. It is checked before each evaluation, but the evaluations that have started are not interrupted, so the total time can exceed the limit by the duration of one of them, or of the whole call with :meth:`calculate_fitness_batch<mango_genetic.problem.Problem.calculate_fitness_batch>`. It is only active if it is set.
 - ``max_evaluations``: the number of solutions evaluated since the beginning reaches ``max_evaluations``. The solutions whose fitness was already known do not count. It is only active if it is set, and it is a fair way to compare different configurations.
 - ``target_fitness``: the best solution is feasible and its fitness is ``target_fitness`` or better. It is only active if it is set.
-- ``stagnation``: the best solution does not improve during ``max_stagnation`` generations in a row. It is only active if it is set.
+- ``stagnation``: the best solution does not improve during ``max_stagnation`` generations in a row. With several objectives, the hypervolume does not improve at least 0.01 %. It is only active if it is set.
 - ``diversity``: all the individuals, or all but one, have the same genes, or it is not possible to select parents with different genes. With ``avoid_duplicates``, which is the default, it hardly ever happens, as the new individuals always have different genes. To stop when the algorithm no longer improves, use ``max_stagnation``.
 - ``cancelled``: the method :meth:`cancel<mango_genetic.population.Population.cancel>` is called, for example from the function ``on_generation``. The current generation is completed.
 

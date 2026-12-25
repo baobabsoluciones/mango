@@ -90,9 +90,10 @@ Only **objective**, **encoding** and **crossover** are required.
 - **local_search**: A function that improves a solution, or a ``LocalSearch`` object with the parameters **function**, **size** (individuals improved each time, 1 by default) and **interval** (generations between one use and the next one, 1 by default). See :doc:`usage`.
 - **max_generations**: The maximum number of generations. It defaults to 500.
 - **time_limit**: The maximum time in seconds of each run. By default there is no limit.
-- **max_stagnation**: The number of generations in a row without improving the best solution after which the GA stops. By default this condition is not used.
+- **max_stagnation**: The number of generations in a row without improving the best solution after which the GA stops. With several objectives, without improving the hypervolume. By default this condition is not used.
 - **max_evaluations**: The maximum number of solutions evaluated since the beginning. By default there is no limit.
 - **target_fitness**: The fitness that is good enough to stop. By default this condition is not used.
+- **reference_point**: With several objectives, the value of each of them from which the hypervolume is measured. By default it is calculated from the first population. See :doc:`usage`.
 - **on_generation**: A function that is called after each generation. See :doc:`usage`.
 - **seed**: The seed for the random numbers. With a seed the results can be reproduced, and they do not depend on other code that uses random numbers. By default the global generators of `random` and `numpy.random` are used.
 - **workers**: The number of processes used to calculate the fitness. It defaults to 1, which means that everything runs in the current process. See :doc:`usage`.

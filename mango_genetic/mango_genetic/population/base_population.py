@@ -16,7 +16,11 @@ from mango_genetic.shared.cache import KEY_SIZE, FitnessCache
 from mango_genetic.shared.evaluation import FitnessEvaluator
 from mango_genetic.shared.exceptions import GeneticDiversity
 from mango_genetic.shared.operator_chooser import OperatorChooser
-from mango_genetic.shared.pareto import get_crowding_distance, get_fronts
+from mango_genetic.shared.pareto import (
+    HypervolumeTracker,
+    get_crowding_distance,
+    get_fronts,
+)
 from mango_genetic.shared.random_source import RandomSource
 
 log = logging.getLogger(__name__)
@@ -62,8 +66,13 @@ class Population:
 
     The fitness values only take into account the feasible individuals, and they are None
     if there are not any. With several objectives they are tuples with one value for each
-    objective, the best one is the best in the population, and there is also front_size,
-    with the number of different solutions in the Pareto front.
+    objective, the best one is the best in the population, and there are two more values:
+
+    - front_size: number of different solutions in the Pareto front
+    - hypervolume: size of the space dominated by the feasible solutions of the front, up
+      to ``reference_point``. The higher the better. It is None until there is a
+      feasible solution. With more than three objectives it takes long to calculate, so
+      it is None unless ``max_stagnation`` or ``reference_point`` are set
 
     With the crossover or the mutation ``auto`` there is also crossover_shares or
     mutation_shares, with the probability of choosing each operator.
@@ -105,6 +114,9 @@ class Population:
         # run control params
         self._random = RandomSource(config.seed)
         self._stagnant_generations = 0
+        self._hypervolume = (
+            HypervolumeTracker(config) if config.is_multiobjective else None
+        )
         self.stop_reason = None
         self._fitness_evaluator = None
 
@@ -164,6 +176,20 @@ class Population:
         :rtype: numpy.ndarray
         """
         return self._get_front(self.population)
+
+    @property
+    def reference_point(self) -> Optional[tuple]:
+        """
+        Get the point from which the hypervolume is measured.
+
+        It is the one of the configuration. If it is not set, it is calculated from the
+        first population with feasible solutions, and it does not change afterwards.
+
+        :return: Value of each objective, or None if there is only one objective or
+            there are no feasible solutions yet
+        :rtype: Optional[tuple]
+        """
+        return self._hypervolume and self._hypervolume.reference_point
 
     def _get_front(self, population: np.ndarray) -> np.ndarray:
         """
@@ -318,6 +344,7 @@ class Population:
                 self._coefficient_variation = self._calculate_coefficient_variation()
             self._is_started = True
             self._record_generation(0)
+            self._update_stagnation(None)
             self._notify()
             self._save_backup(0)
 
@@ -348,15 +375,12 @@ class Population:
                 self._improve(self.offspring)
             previous_best = self.best
             self.update_best()
-            if self.best is previous_best:
-                self._stagnant_generations += 1
-            else:
-                self._stagnant_generations = 0
             if is_interrupted and self._replacement_type == "only-offspring":
                 self.offspring = np.array([], dtype=Individual)
             else:
                 self.replace()
             self._record_generation(self.generation)
+            self._update_stagnation(previous_best)
             self.generation += 1
             self._notify()
 
@@ -366,6 +390,22 @@ class Population:
             if self.stop():
                 return
             self._save_backup(self.generation - 1)
+
+    def _update_stagnation(self, previous_best: Optional[Individual]):
+        """
+        Count the generations in a row without improvements.
+
+        :param previous_best: Best individual before the last generation
+        :type previous_best: Individual, optional
+        """
+        if self._is_multiobjective:
+            record = self.history[-1]
+            is_better = self._hypervolume.is_better(
+                record["hypervolume"], record["lowest_violation"]
+            )
+        else:
+            is_better = self.best is not previous_best
+        self._stagnant_generations = 0 if is_better else self._stagnant_generations + 1
 
     def _notify(self):
         """
@@ -538,6 +578,7 @@ class Population:
             "operators": {
                 name: chooser.get_state() for name, chooser in self._choosers.items()
             },
+            "hypervolume": self._hypervolume and self._hypervolume.get_state(),
             "history": self.history,
             "data": self._compact([ind.data for ind in individuals]),
             "cache_data": self._compact([data for _, (_, _, data) in cached]),
@@ -672,6 +713,8 @@ class Population:
         if self._mutation.adapt_every is not None:
             self._mutation_rate = state["mutation_rate"]
         self._random.set_state(state["random"])
+        if self._is_multiobjective:
+            self._hypervolume.set_state(state["hypervolume"])
         for name, chooser in self._choosers.items():
             chooser.set_state(state["operators"].get(name))
         cached = zip(
@@ -723,7 +766,9 @@ class Population:
             "diversity": len({hash(ind) for ind in self.population}) / size,
         }
         if self._is_multiobjective:
-            record["front_size"] = len(self.pareto_front)
+            front = self.pareto_front
+            record["front_size"] = len(front)
+            record["hypervolume"] = self._hypervolume.measure(front, feasible)
         for name, chooser in self._choosers.items():
             record[f"{name}_shares"] = chooser.shares
         self.history.append(record)
@@ -772,9 +817,12 @@ class Population:
         else:
             values = np.atleast_1d(record["best_fitness"])
             best = "best fitness " + ", ".join(f"{value:g}" for value in values)
+        hypervolume = ""
+        if record.get("hypervolume") is not None:
+            hypervolume = f"hypervolume {record['hypervolume']:.6g}, "
         return (
             f"Generation {record['generation']}: {best}, "
-            f"diversity {record['diversity']:.0%}, "
+            f"diversity {record['diversity']:.0%}, {hypervolume}"
             f"{record['evaluations']} evaluations, {record['elapsed_time']:.1f} s"
         )
 

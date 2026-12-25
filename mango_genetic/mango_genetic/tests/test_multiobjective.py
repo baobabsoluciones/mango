@@ -259,7 +259,10 @@ class TestMultiobjective(TestCase):
             {"replacement": "only-offspring"},
             {"replacement": "elitist-stochastic"},
             {"mutation": Uniform(adapt_every=5)},
-            {"max_stagnation": 5},
+            {"target_fitness": 5},
+            {"reference_point": [1]},
+            {"reference_point": [1, 2, 3]},
+            {"reference_point": [1, np.inf]},
         ]:
             with self.subTest(**changes):
                 self.assertRaises(

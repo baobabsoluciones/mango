@@ -14,6 +14,7 @@ Added
 - The bounds can have a different value for each gene
 - ``Problem.calculate_violation`` to define constraints without adding penalties to the fitness. The individuals have the attributes ``violation`` and ``is_feasible``
 - Several objectives with NSGA-II: ``objective`` can have one value for each objective, and the solutions are in ``Population.pareto_front``
+- With several objectives, the history has the ``hypervolume`` of the front, measured from ``reference_point``, and ``max_stagnation`` stops when it does not improve
 - ``sbx`` crossover and ``polynomial`` mutation for the ``real`` encoding, with the classes ``SBX`` and ``Polynomial``
 - ``Population.history`` with the state of the population after each generation, and log messages controlled with the parameter ``log_interval``
 - ``backup`` parameter, ``Population.save`` and ``Population.load`` to save the state of the algorithm and resume it later

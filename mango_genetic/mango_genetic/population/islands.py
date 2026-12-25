@@ -9,6 +9,7 @@ from mango_genetic.config import GeneticConfig
 from mango_genetic.individual import Individual
 from mango_genetic.population.base_population import Population
 from mango_genetic.problem import Problem
+from mango_genetic.shared.pareto import HypervolumeTracker
 
 log = logging.getLogger(__name__)
 
@@ -103,7 +104,8 @@ class Islands:
     - workers: number of processes that evolve the islands, up to one for each of them.
       The result does not depend on it
     - max_stagnation: generations without improving the best solution of all the
-      islands. It is checked after each exchange
+      islands, or the hypervolume of all of them together if there are several
+      objectives. It is checked after each exchange
     - max_evaluations: solutions evaluated by all the islands. They are distributed among
       them in each interval
     - on_generation: it is called after each exchange, and it receives this object
@@ -128,7 +130,8 @@ class Islands:
     there are several objectives, ``populations`` the islands and ``stop_reason`` why
     the algorithm stopped. ``history`` has a dictionary for each exchange, with the
     generation, the evaluations of all the islands, the elapsed_time and the
-    best_fitness. The history of each island is in its population.
+    best_fitness. With several objectives it also has the hypervolume of the solutions of
+    all the islands. The history of each island is in its population.
 
     Example:
         >>> islands = Islands(config, evaluator, number=4, interval=10)
@@ -169,11 +172,15 @@ class Islands:
         self.max_generations = config.max_generations
         self.generation = 0
         self.best = None
+        self._previous_best = None
         self.stop_reason = None
         self.history = []
         self._elapsed_time = 0.0
         self._stagnant_generations = 0
         self._is_cancelled = False
+        self._hypervolume = (
+            HypervolumeTracker(config) if config.is_multiobjective else None
+        )
 
         solutions = [] if initial_solutions is None else list(initial_solutions)
         self._solutions = [solutions[i::number] for i in range(number)]
@@ -231,6 +238,20 @@ class Islands:
         everyone = np.concatenate([island.population for island in self.populations])
         return self.populations[0]._get_front(everyone)
 
+    @property
+    def reference_point(self) -> Optional[tuple]:
+        """
+        Get the point from which the hypervolume of all the islands is measured.
+
+        It is the one of the configuration. If it is not set, it has the worst values of
+        the ones of the islands, which are calculated from their first population.
+
+        :return: Value of each objective, or None if there is only one objective or
+            there are no feasible solutions yet
+        :rtype: Optional[tuple]
+        """
+        return self._hypervolume and self._hypervolume.reference_point
+
     def run(self):
         """
         Evolve the islands until any of the conditions to stop is reached.
@@ -259,8 +280,9 @@ class Islands:
                 self._evolve(executor, generations, deadline)
                 self.generation += generations
                 self._elapsed_time = previous_time + monotonic() - start
-                self._update_best(generations)
+                self._update_best()
                 self._record()
+                self._update_stagnation(generations)
                 if self.config.on_generation is not None:
                     self.config.on_generation(self)
                 self.stop_reason = self._get_stop_reason(deadline)
@@ -369,12 +391,9 @@ class Islands:
         """
         return any(island._is_target_reached() for island in self.populations)
 
-    def _update_best(self, generations: int):
+    def _update_best(self):
         """
         Update the best individual of all the islands.
-
-        :param generations: Number of generations since the last time
-        :type generations: int
         """
         if self.config.is_multiobjective:
             return
@@ -384,9 +403,29 @@ class Islands:
         )
         if self.best is None or judge._is_better(best, self.best):
             self.best = best
-            self._stagnant_generations = 0
+
+    def _update_stagnation(self, generations: int):
+        """
+        Count the generations in a row without improvements.
+
+        :param generations: Number of generations since the last time
+        :type generations: int
+        """
+        if self.config.is_multiobjective:
+            is_better = self._hypervolume.is_better(
+                self.history[-1]["hypervolume"],
+                min(
+                    individual.violation
+                    for island in self.populations
+                    for individual in island._get_evaluated(island.population)
+                ),
+            )
         else:
-            self._stagnant_generations += generations
+            is_better = self.best is not self._previous_best
+            self._previous_best = self.best
+        self._stagnant_generations = (
+            0 if is_better else self._stagnant_generations + generations
+        )
 
     def _get_stop_reason(self, deadline: Optional[float]) -> Optional[str]:
         """
@@ -474,9 +513,19 @@ class Islands:
             "elapsed_time": self._elapsed_time,
             "best_fitness": best,
         }
+        if self.config.is_multiobjective:
+            self._hypervolume.join_reference_points(
+                island.reference_point for island in self.populations
+            )
+            record["hypervolume"] = self._hypervolume.measure(self.pareto_front, [])
         self.history.append(record)
         if self.config.log_interval is not None:
+            name = "hypervolume" if self.config.is_multiobjective else "best_fitness"
             log.info(
-                "Generation %d: %d evaluations, %.1f s, best fitness %s",
-                *record.values(),
+                "Generation %d: %d evaluations, %.1f s, %s %s",
+                self.generation,
+                record["evaluations"],
+                self._elapsed_time,
+                name.replace("_", " "),
+                record[name],
             )

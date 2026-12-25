@@ -208,7 +208,7 @@ class TestGeneticConfig(TestCase):
             ("roulette", {"objective": both, "selection": Roulette()}),
             ("replacement", {"objective": both, "replacement": "random"}),
             ("adapt_every", {"objective": both, "mutation": Uniform(adapt_every=5)}),
-            ("max_stagnation", {"objective": both, "max_stagnation": 5}),
+            ("target_fitness", {"objective": both, "target_fitness": 5}),
         ]:
             with self.subTest(**changes):
                 with self.assertRaises(ValueError) as context:

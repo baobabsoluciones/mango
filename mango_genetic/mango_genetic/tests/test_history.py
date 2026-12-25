@@ -110,7 +110,7 @@ class TestHistory(TestCase):
         )
         fitness = np.array([ind.fitness for ind in population.population])
         record = population.history[-1]
-        self.assertEqual(set(record), KEYS | {"front_size"})
+        self.assertEqual(set(record), KEYS | {"front_size", "hypervolume"})
         self.assertEqual(
             record["best_fitness"], (fitness[:, 0].min(), fitness[:, 1].max())
         )

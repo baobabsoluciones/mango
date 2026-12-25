@@ -221,9 +221,32 @@ There are some things to take into account when using several objectives:
 - The front has at most ``population_size`` solutions, so use a bigger population to have more alternatives.
 - With the ``real`` encoding, the original algorithm uses the ``sbx`` crossover and the ``polynomial`` mutation.
 - It works better with two or three objectives. With more, almost no solution dominates another and the search loses direction.
-- The attribute ``best`` is ``None``, and the parameters ``max_stagnation`` and ``adapt_every`` and the ``roulette`` selection can not be used.
+- The attribute ``best`` is ``None``, and the parameters ``target_fitness`` and ``adapt_every`` and the ``roulette`` selection can not be used.
 - Constraints work in the same way: a feasible solution dominates any infeasible one. A ``local_search`` only replaces a solution if the new one dominates it.
 - :meth:`calculate_fitness_batch<mango_genetic.problem.Problem.calculate_fitness_batch>` has to return a matrix with one solution in each row and one objective in each column.
+
+To know if the solutions are still improving, :attr:`history` has the hypervolume :cite:p:`zitzler1999multiobjective` of each generation. It is the area, or the volume, between the front and a reference point that is worse than all of its solutions, so it is higher when the front is closer to the best values, and also when it is wider:
+
+.. code-block:: python
+
+    import matplotlib.pyplot as plt
+
+    plt.plot([record["hypervolume"] for record in population.history])
+
+With ``max_stagnation``, the algorithm stops when the hypervolume does not improve at least 0.01 % during that number of generations. As the front improves in small steps, use at least 50 generations.
+
+The reference point is calculated from the first population, a bit worse than its worst values, and it does not change afterwards. It is in :attr:`reference_point`. The hypervolumes of two runs can only be compared if they have the same one, so set the parameter ``reference_point`` in that case, for example with the highest cost and the lowest quality that are acceptable:
+
+.. code-block:: python
+
+    config = GeneticConfig(
+        objective=["min", "max"],
+        reference_point=[1000, 0],
+        max_stagnation=50,
+        ...
+    )
+
+The solutions that are worse than the reference point in any objective do not add anything to the hypervolume, although they can be in the front. With two or three objectives it is fast to calculate. With more, it is only calculated if ``max_stagnation`` or ``reference_point`` are set: with 100 solutions it takes around 0.03 seconds in each generation with four objectives, 0.15 with five and more than 1 with six.
 
 Constraints
 ===========
@@ -453,5 +476,5 @@ There are some things to take into account when using islands:
 - With a high ``interval`` the islands are more independent. It keeps more diversity, but each island is a small population that converges slower.
 - ``max_stagnation`` takes into account the best solution of all the islands, and it is checked after each exchange.
 - ``max_evaluations`` is the total of all the islands. ``on_generation`` is called after each exchange, and it receives the islands.
-- With several objectives, the solutions are in :attr:`pareto_front`.
+- With several objectives, the solutions are in :attr:`pareto_front`. The hypervolume of all the islands together is in the history of the islands, and it is the one used by ``max_stagnation``.
 - The parameter ``backup`` can not be used.
