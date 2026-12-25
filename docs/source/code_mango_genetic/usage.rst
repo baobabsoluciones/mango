@@ -327,3 +327,36 @@ There are some things to take into account when using several processes:
 - The function or the :class:`Problem<mango_genetic.problem.Problem>` has to be defined in a module, not inside another function, and on Windows and macOS the code that runs the genetic algorithm has to be inside ``if __name__ == "__main__":``.
 - Each process has its own copy of the problem, so changes made to it or to the genes while calculating the fitness are lost.
 - The fitness has to depend only on the genes. If it uses random numbers the results can not be reproduced.
+
+Islands
+=======
+
+When the fitness is fast to calculate, most of the time is spent in the genetic algorithm itself, so ``workers`` does not help. In that case, long runs can be faster with :class:`Islands<mango_genetic.population.Islands>`, which evolves several smaller populations, each one in its own process. After some generations, the best individuals of each island are copied to the next one:
+
+.. code-block:: python
+
+    from mango_genetic.population import Islands
+
+    config = GeneticConfig(
+        objective="min",
+        encoding=Real(length=20, lower=-5, upper=5),
+        crossover="sbx",
+        mutation=Polynomial(rate=0.5),
+        population_size=50,
+        workers=4,
+        seed=42,
+    )
+
+    if __name__ == "__main__":
+        islands = Islands(config, sphere, number=4, interval=10, migrants=2)
+        islands.run()
+        print(islands.best.fitness, islands.best.genes)
+
+There are some things to take into account when using islands:
+
+- ``population_size`` is the size of each island. Four islands of 50 individuals calculate as many solutions as one population of 200, and the results are usually similar.
+- The result is the same with any number of ``workers``, and the requirements are the same as in the evaluation in several processes. The functions of the configuration, such as a custom crossover, also have to be defined in a module.
+- With a high ``interval`` the islands are more independent. It keeps more diversity, but each island is a small population that converges slower.
+- ``max_stagnation`` takes into account the best solution of all the islands, and it is checked after each exchange.
+- With several objectives, the solutions are in :attr:`pareto_front`.
+- The parameter ``backup`` can not be used.

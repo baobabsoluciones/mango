@@ -18,6 +18,7 @@ Added
 - ``Population.history`` with the state of the population after each generation, and log messages controlled with the parameter ``log_interval``
 - ``backup`` parameter, ``Population.save`` and ``Population.load`` to save the state of the algorithm and resume it later
 - ``sigma_xi`` and ``sigma_eta`` parameters of the ``gaussian`` crossover
+- ``Islands``, to evolve several populations in parallel that exchange their best individuals
 - ``permutation`` encoding, with the crossovers ``ox`` and ``pmx`` and the mutations ``swap``, ``insertion`` and ``inversion``
 - ``avoid_duplicates`` parameter to discard the offspring with the same genes as another individual
 - ``seed`` parameter to reproduce the results without using the global random generators
