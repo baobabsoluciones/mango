@@ -38,8 +38,9 @@ class Problem(ABC):
         :param x: Solution vector to evaluate
         :type x: numpy.ndarray
         :return: Fitness value of the solution, or a sequence with the value of each
-            objective if there are several
-        :rtype: Union[float, Sequence[float]]
+            objective if there are several. It can also be an Evaluation, to store more
+            information about the solution
+        :rtype: Union[float, Sequence[float], Evaluation]
 
         Raises:
             NotImplementedError: This method must be implemented by subclasses
@@ -57,8 +58,9 @@ class Problem(ABC):
         :param x: Matrix with one solution in each row
         :type x: numpy.ndarray
         :return: Fitness value of each solution. If there are several objectives, a
-            matrix with one solution in each row and one objective in each column
-        :rtype: numpy.ndarray
+            matrix with one solution in each row and one objective in each column. It
+            can also be an Evaluation with them and the data of each solution
+        :rtype: Union[numpy.ndarray, Evaluation]
 
         Example:
             >>> class Sphere(Problem):

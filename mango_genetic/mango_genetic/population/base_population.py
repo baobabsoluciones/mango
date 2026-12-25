@@ -1,5 +1,6 @@
 import logging
 from collections import Counter
+from itertools import repeat
 from math import sqrt
 from os import PathLike
 from time import monotonic
@@ -36,8 +37,8 @@ class Population:
     :type initial_solutions: Iterable[numpy.ndarray], optional
 
     After running, ``best`` has the best individual found and ``stop_reason`` tells why
-    the algorithm stopped: ``max_generations``, ``time_limit``, ``stagnation`` or
-    ``diversity``.
+    the algorithm stopped: ``max_generations``, ``time_limit``, ``max_evaluations``,
+    ``target_fitness``, ``stagnation``, ``diversity`` or ``cancelled``.
 
     If there are several objectives, the population evolves with NSGA-II.
     Then there is not a single best individual, so ``best`` is None and the solutions
@@ -83,6 +84,7 @@ class Population:
         self._elapsed_time = 0.0
         self._start_time = None
         self._deadline = None
+        self._is_cancelled = False
         self.population = np.array([], dtype=Individual)
         self.selection_probs = []
         self._cumulative_probs = None
@@ -222,14 +224,15 @@ class Population:
         Executes the genetic algorithm for the specified number of generations,
         performing selection, crossover, mutation, and replacement operations
         in each generation. The algorithm can stop earlier because of the time
-        limit, stagnation or low genetic diversity. The reason is stored in
-        stop_reason and the best individual found in best.
+        limit, the number of evaluations, the target fitness, stagnation, low genetic
+        diversity or a call to cancel. The reason is stored in stop_reason and the best
+        individual found in best.
 
         The time limit is checked before each evaluation, but the ones that have started
-        are not interrupted. If it is reached in the middle of a generation, the
-        children that are not evaluated are discarded. If it is reached in the first
-        population, some of its individuals do not have fitness, and they are evaluated
-        if the algorithm continues later.
+        are not interrupted. If it is reached in the middle of a generation, or the
+        maximum number of evaluations, the children that are not evaluated are
+        discarded. If it is in the first population, some of its individuals do not have
+        fitness, and they are evaluated if the algorithm continues later.
 
         If the configuration has more than one worker, the processes that calculate
         the fitness are open during the whole run.
@@ -280,6 +283,7 @@ class Population:
         Create the first population, if needed, and evolve it until it has to stop.
         """
         self.stop_reason = None
+        self._is_cancelled = False
         if not self._is_resumed:
             self._stagnant_generations = 0
         self._is_resumed = False
@@ -291,7 +295,7 @@ class Population:
             self.update_population()
             if len(self._get_evaluated(self.population)) < len(self.population):
                 self.update_best()
-                self.stop_reason = "time_limit"
+                self.stop_reason = self._get_interruption()
                 return
             self._improve(self.population)
             self.update_best()
@@ -299,11 +303,12 @@ class Population:
                 self._coefficient_variation = self._calculate_coefficient_variation()
             self._is_started = True
             self._record_generation(0)
+            self._notify()
             self._save_backup(0)
 
-        while self.generation <= self.max_generations:
-            if self._is_out_of_time():
-                self.stop_reason = "time_limit"
+        while True:
+            self.stop_reason = self._get_limit()
+            if self.stop_reason is not None:
                 return
 
             try:
@@ -337,15 +342,89 @@ class Population:
                 self.replace()
             self._record_generation(self.generation)
             self.generation += 1
+            self._notify()
 
             if is_interrupted:
-                self.stop_reason = "time_limit"
+                self.stop_reason = self._get_limit()
                 return
             if self.stop():
                 return
             self._save_backup(self.generation - 1)
 
-        self.stop_reason = "max_generations"
+    def _notify(self):
+        """
+        Call the function of the configuration after a generation, if there is one.
+        """
+        if self.config.on_generation is not None:
+            self.config.on_generation(self)
+
+    def cancel(self):
+        """
+        Stop the algorithm after the current generation.
+
+        It can be called from the function on_generation or from another thread. It only
+        affects the current run.
+
+        Example:
+            >>> def show_progress(population):
+            ...     print(population.history[-1]["best_fitness"])
+            ...     if window.is_closed:
+            ...         population.cancel()
+        """
+        self._is_cancelled = True
+
+    def _get_limit(self) -> Optional[str]:
+        """
+        Check the conditions that do not allow to start another generation.
+
+        :return: Name of the condition, or None if the algorithm can continue
+        :rtype: Optional[str]
+        """
+        if self._is_cancelled:
+            return "cancelled"
+        if self._is_target_reached():
+            return "target_fitness"
+        if self.generation > self.max_generations:
+            return "max_generations"
+        return self._get_interruption()
+
+    def _get_interruption(self) -> Optional[str]:
+        """
+        Check the conditions that do not allow to evaluate more solutions.
+
+        :return: Name of the condition, or None if more solutions can be evaluated
+        :rtype: Optional[str]
+        """
+        if self._get_remaining_evaluations() == 0:
+            return "max_evaluations"
+        if self._is_out_of_time():
+            return "time_limit"
+        return None
+
+    def _get_remaining_evaluations(self) -> Optional[int]:
+        """
+        Get the number of solutions that can still be evaluated.
+
+        :return: The number, or None if there is no limit
+        :rtype: Optional[int]
+        """
+        limit = self.config.max_evaluations
+        return None if limit is None else max(0, limit - self._count_evaluations)
+
+    def _is_target_reached(self) -> bool:
+        """
+        Check if the best solution is as good as the target fitness.
+
+        :return: True if there is a target, and the best solution is feasible and equal
+            or better
+        :rtype: bool
+        """
+        target = self.config.target_fitness
+        if target is None or self.best is None or not self.best.is_feasible:
+            return False
+        if self._optimization_objective == "max":
+            return bool(self.best.fitness >= target)
+        return bool(self.best.fitness <= target)
 
     def _is_out_of_time(self) -> bool:
         """
@@ -441,6 +520,8 @@ class Population:
             "random": self._random.get_state(),
             "parents": [ind.parents_idx for ind in individuals],
             "history": self.history,
+            "data": self._compact([ind.data for ind in individuals]),
+            "cache_data": self._compact([data for _, (_, _, data) in cached]),
         }
         arrays = {
             "genes": np.array([ind.genes for ind in individuals]),
@@ -453,13 +534,25 @@ class Population:
             "idx": np.array([ind.idx for ind in individuals]),
             "cache_keys": np.array([key for key, _ in cached], dtype=f"V{KEY_SIZE}"),
             "cache_fitness": np.array(
-                [fitness for _, (fitness, _) in cached], dtype=float
+                [fitness for _, (fitness, _, _) in cached], dtype=float
             ),
             "cache_violation": np.array(
-                [violation for _, (_, violation) in cached], dtype=float
+                [violation for _, (_, violation, _) in cached], dtype=float
             ),
         }
         return state, arrays
+
+    @staticmethod
+    def _compact(data: list) -> Optional[list]:
+        """
+        Remove the data of the individuals if none of them has any.
+
+        :param data: Data of each individual
+        :type data: list
+        :return: The same list, or None if there is no data
+        :rtype: Optional[list]
+        """
+        return None if all(value is None for value in data) else data
 
     @classmethod
     def load(
@@ -526,6 +619,7 @@ class Population:
                 )
 
         individuals = []
+        data = state["data"] or [None] * len(state["parents"])
         for i, parents in enumerate(state["parents"]):
             individual = Individual(
                 genes=arrays["genes"][i].copy(),
@@ -535,6 +629,7 @@ class Population:
             if arrays["is_evaluated"][i]:
                 individual.fitness = self._to_fitness(arrays["fitness"][i])
             individual.violation = float(arrays["violation"][i])
+            individual.data = data[i]
             individual.parents_idx = None if parents is None else tuple(parents)
             individuals.append(individual)
         if not self._is_multiobjective:
@@ -558,11 +653,15 @@ class Population:
         if self._mutation.adapt_every is not None:
             self._mutation_rate = state["mutation_rate"]
         self._random.set_state(state["random"])
-        for key, fitness, violation in zip(
-            arrays["cache_keys"], arrays["cache_fitness"], arrays["cache_violation"]
-        ):
+        cached = zip(
+            arrays["cache_keys"],
+            arrays["cache_fitness"],
+            arrays["cache_violation"],
+            state["cache_data"] or repeat(None),
+        )
+        for key, fitness, violation, extra in cached:
             self._cache.add(
-                key.tobytes(), (self._to_fitness(fitness), float(violation))
+                key.tobytes(), (self._to_fitness(fitness), float(violation), extra)
             )
         self._is_started = state["is_started"]
         self._is_resumed = self.stop_reason is None
@@ -932,9 +1031,10 @@ class Population:
         Check stop conditions for the genetic algorithm.
 
         Evaluates whether the algorithm should stop based on population
-        characteristics. Checks for low genetic diversity, which means that all the
-        individuals, or all but one, have the same genes, and for stagnation, if
-        max_stagnation is set. The reason is stored in stop_reason.
+        characteristics. Checks if the target fitness is reached, for low genetic
+        diversity, which means that all the individuals, or all but one, have the same
+        genes, and for stagnation, if max_stagnation is set. The reason is stored in
+        stop_reason.
 
         The diversity is not checked with avoid_duplicates, because then the new
         individuals always have different genes.
@@ -942,6 +1042,10 @@ class Population:
         :return: True if the algorithm has to stop, False otherwise
         :rtype: bool
         """
+        if self._is_target_reached():
+            self.stop_reason = "target_fitness"
+            return True
+
         if not self._avoid_duplicates:
             copies = Counter(ind.genes.tobytes() for ind in self.population)
             if copies.most_common(1)[0][1] >= self.population_size - 1:
@@ -1667,7 +1771,8 @@ class Population:
         one worker they are evaluated in parallel.
 
         The solutions evaluated before, or repeated in the population, are not evaluated
-        again. If the time limit is reached, some individuals are left without fitness.
+        again. If the time limit or the maximum number of evaluations is reached, some
+        individuals are left without fitness.
 
         :param population: Array of individuals to evaluate
         :type population: numpy.ndarray
@@ -1683,20 +1788,19 @@ class Population:
             if known is None:
                 repeated.setdefault(key, []).append(ind)
             else:
-                ind.fitness, ind.violation = known
+                ind.fitness, ind.violation, ind.data = known
 
         evaluate = self._fitness_evaluator or self._create_evaluator()
-        results = evaluate(
-            [inds[0].genes for inds in repeated.values()], self._deadline
-        )
+        genes = [inds[0].genes for inds in repeated.values()]
+        results = evaluate(genes[: self._get_remaining_evaluations()], self._deadline)
         for (key, inds), result in zip(repeated.items(), results):
             if result is None:
                 continue
             self._count_evaluations += 1
-            fitness, violation = self._check_fitness(result[0]), result[1]
-            self._cache.add(key, (fitness, violation))
+            result = self._check_fitness(result[0]), *result[1:]
+            self._cache.add(key, result)
             for ind in inds:
-                ind.fitness, ind.violation = fitness, violation
+                ind.fitness, ind.violation, ind.data = result
 
     def _check_fitness(
         self, fitness: Union[float, Iterable[float]]
@@ -1735,14 +1839,14 @@ class Population:
 
         The new genes replace the ones of the individual only if their fitness is
         better, so the local search can not make an individual worse. Nothing is done
-        after the time limit.
+        after the time limit or the maximum number of evaluations.
 
         :param individuals: Array of evaluated individuals
         :type individuals: numpy.ndarray
         :raises ValueError: If the local search returns genes that are not valid for
             the encoding
         """
-        if self._local_search is None or self._is_out_of_time():
+        if self._local_search is None or self._get_interruption() is not None:
             return
 
         best_first = self._best_first(individuals)
@@ -1767,6 +1871,7 @@ class Population:
                 ind.genes = candidate.genes
                 ind.fitness = candidate.fitness
                 ind.violation = candidate.violation
+                ind.data = candidate.data
 
     # -------------------
     # Replacement

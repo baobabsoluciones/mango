@@ -155,6 +155,14 @@ class GeneticConfig(BaseModel):
     :param max_stagnation: Generations in a row without improving the best solution
         after which the algorithm stops
     :type max_stagnation: int, optional
+    :param max_evaluations: Maximum number of solutions evaluated since the beginning
+    :type max_evaluations: int, optional
+    :param target_fitness: The algorithm stops when the best solution is feasible and
+        its fitness is this one or better
+    :type target_fitness: float, optional
+    :param on_generation: Function called after each generation, which receives the
+        population. It can stop the algorithm with ``population.cancel()``
+    :type on_generation: Callable, optional
     :param seed: Seed of the random numbers, to be able to reproduce the results. By
         default the global generators are used
     :type seed: int, optional
@@ -204,6 +212,9 @@ class GeneticConfig(BaseModel):
     max_generations: int = Field(500, ge=0)
     time_limit: Optional[float] = Field(None, gt=0)
     max_stagnation: Optional[int] = Field(None, ge=1)
+    max_evaluations: Optional[int] = Field(None, ge=1)
+    target_fitness: Optional[float] = Field(None, allow_inf_nan=False)
+    on_generation: Optional[Callable] = None
     seed: Optional[int] = Field(None, ge=0, lt=2**32)
     workers: int = Field(1, ge=1)
     log_interval: Optional[int] = Field(None, ge=1)
@@ -331,11 +342,13 @@ class GeneticConfig(BaseModel):
             )
         if self.mutation.adapt_every is not None:
             raise ValueError("adapt_every can not be used with several objectives")
-        if self.max_stagnation is not None:
-            raise ValueError(
-                "max_stagnation can not be used with several objectives, as there is "
-                "not a single best solution. Use max_generations or time_limit"
-            )
+        for name in ("max_stagnation", "target_fitness"):
+            if getattr(self, name) is not None:
+                raise ValueError(
+                    f"{name} can not be used with several objectives, as there is not "
+                    f"a single best solution. Use max_generations, max_evaluations or "
+                    f"time_limit"
+                )
 
     @property
     def is_multiobjective(self) -> bool:

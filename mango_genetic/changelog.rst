@@ -24,6 +24,9 @@ Added
 - ``cache_size`` parameter. The fitness of the last solutions is remembered, to not evaluate the same one twice
 - ``seed`` parameter to reproduce the results without using the global random generators
 - ``time_limit`` and ``max_stagnation`` stop conditions
+- ``max_evaluations`` and ``target_fitness`` stop conditions
+- ``on_generation`` parameter, a function called after each generation, and the method ``cancel`` to stop the algorithm
+- The evaluator can return an ``Evaluation`` with more information about the solution, which is in the attribute ``data`` of the individual
 - ``stop_reason`` attribute with the condition that stopped the algorithm
 - ``workers`` parameter to calculate the fitness in several processes
 - ``Problem.calculate_fitness_batch`` to calculate the fitness of all the individuals in one call

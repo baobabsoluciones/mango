@@ -26,7 +26,12 @@ def _start_worker(evaluator: Union[Callable, Problem]):
     _worker_evaluator = evaluator
 
 
-def _evolve_island(population: Population, generations: int, deadline: Optional[float]):
+def _evolve_island(
+    population: Population,
+    generations: int,
+    deadline: Optional[float],
+    evaluations: Optional[int],
+):
     """
     Evolve an island in this process.
 
@@ -36,12 +41,15 @@ def _evolve_island(population: Population, generations: int, deadline: Optional[
     :type generations: int
     :param deadline: Time at which it has to stop, in seconds since the epoch
     :type deadline: float, optional
+    :param evaluations: Maximum number of solutions that it can evaluate
+    :type evaluations: int, optional
     """
+    limits = {}
     if deadline is not None:
-        remaining = max(deadline - time(), 1e-9)
-        population.config = population.config.model_copy(
-            update={"time_limit": remaining}
-        )
+        limits["time_limit"] = max(deadline - time(), 1e-9)
+    if evaluations is not None:
+        limits["max_evaluations"] = population._count_evaluations + evaluations
+    population.config = population.config.model_copy(update=limits)
     population.max_generations = population.generation - 1 + generations
     population._advance()
 
@@ -52,6 +60,7 @@ def _evolve_in_worker(
     saved: Optional[tuple],
     generations: int,
     deadline: Optional[float],
+    evaluations: Optional[int],
 ) -> tuple:
     """
     Evolve an island in a worker process.
@@ -66,13 +75,15 @@ def _evolve_in_worker(
     :type generations: int
     :param deadline: Time at which it has to stop, in seconds since the epoch
     :type deadline: float, optional
+    :param evaluations: Maximum number of solutions that it can evaluate
+    :type evaluations: int, optional
     :return: New state of the island
     :rtype: tuple
     """
     population = Population(config, _worker_evaluator, solutions)
     if saved is not None:
         population._restore(*saved)
-    _evolve_island(population, generations, deadline)
+    _evolve_island(population, generations, deadline, evaluations)
     return population._get_state()
 
 
@@ -93,6 +104,9 @@ class Islands:
       The result does not depend on it
     - max_stagnation: generations without improving the best solution of all the
       islands. It is checked after each exchange
+    - max_evaluations: solutions evaluated by all the islands. They are distributed among
+      them in each interval
+    - on_generation: it is called after each exchange, and it receives this object
     - log_interval: the state is logged after each exchange if it is set
 
     :param config: Configuration of each island
@@ -140,6 +154,11 @@ class Islands:
                 f"migrants should be between 1 and half of population_size "
                 f"({config.population_size // 2}), but it is {migrants}"
             )
+        if config.max_evaluations is not None and config.max_evaluations < number:
+            raise ValueError(
+                f"max_evaluations should be at least the number of islands ({number}), "
+                f"but it is {config.max_evaluations}"
+            )
         if config.backup is not None:
             raise ValueError("backup can not be used with islands")
 
@@ -154,6 +173,7 @@ class Islands:
         self.history = []
         self._elapsed_time = 0.0
         self._stagnant_generations = 0
+        self._is_cancelled = False
 
         solutions = [] if initial_solutions is None else list(initial_solutions)
         self._solutions = [solutions[i::number] for i in range(number)]
@@ -194,6 +214,8 @@ class Islands:
                 "workers": 1,
                 "time_limit": None,
                 "max_stagnation": None,
+                "max_evaluations": None,
+                "on_generation": None,
                 "log_interval": None,
             }
         )
@@ -213,10 +235,11 @@ class Islands:
         """
         Evolve the islands until any of the conditions to stop is reached.
 
-        The reasons are max_generations, time_limit, stagnation, or diversity if no
-        island can continue and the exchange does not give them any new individual.
+        The reasons are the same as in Population. It is diversity if no island can
+        continue and the exchange does not give them any new individual.
         """
         self.stop_reason = None
+        self._is_cancelled = False
         self._stagnant_generations = 0
         start = monotonic()
         previous_time = self._elapsed_time
@@ -238,6 +261,8 @@ class Islands:
                 self._elapsed_time = previous_time + monotonic() - start
                 self._update_best(generations)
                 self._record()
+                if self.config.on_generation is not None:
+                    self.config.on_generation(self)
                 self.stop_reason = self._get_stop_reason(deadline)
                 if self.stop_reason is None and self._migrate() == 0:
                     if all(i.stop_reason == "diversity" for i in self.populations):
@@ -246,6 +271,15 @@ class Islands:
             if executor is not None:
                 executor.shutdown(cancel_futures=True)
         log.info("Stopped by %s", self.stop_reason)
+
+    def cancel(self):
+        """
+        Stop the algorithm after the current interval.
+
+        It can be called from the function on_generation or from another thread. It only
+        affects the current run.
+        """
+        self._is_cancelled = True
 
     def continue_running(self, generations: int):
         """
@@ -273,13 +307,16 @@ class Islands:
         :param deadline: Time at which they have to stop, in seconds since the epoch
         :type deadline: float, optional
         """
+        shares = self._share_evaluations()
         if executor is None:
-            for population in self.populations:
-                _evolve_island(population, generations, deadline)
+            for population, share in zip(self.populations, shares):
+                _evolve_island(population, generations, deadline, share)
             return
 
         futures = []
-        for population, solutions in zip(self.populations, self._solutions):
+        for population, solutions, share in zip(
+            self.populations, self._solutions, shares
+        ):
             saved = None
             if len(population.population) > 0:
                 state, arrays = population._get_state()
@@ -292,12 +329,45 @@ class Islands:
                     saved,
                     generations,
                     deadline,
+                    share,
                 )
             )
         for population, future in zip(self.populations, futures):
             state, arrays = future.result()
             state["history"] = population.history + state["history"]
             population._restore(state, arrays)
+
+    def _count_evaluations(self) -> int:
+        """
+        Get the number of solutions evaluated by all the islands.
+
+        :return: Number of solutions since the beginning
+        :rtype: int
+        """
+        return sum(island._count_evaluations for island in self.populations)
+
+    def _share_evaluations(self) -> list:
+        """
+        Distribute among the islands the evaluations that are left.
+
+        :return: Maximum number for each island, None if there is no limit
+        :rtype: list
+        """
+        number = len(self.populations)
+        limit = self.config.max_evaluations
+        if limit is None:
+            return [None] * number
+        share, rest = divmod(max(0, limit - self._count_evaluations()), number)
+        return [share + (position < rest) for position in range(number)]
+
+    def _is_target_reached(self) -> bool:
+        """
+        Check if any island has reached the target fitness.
+
+        :return: True if there is a target and it is reached
+        :rtype: bool
+        """
+        return any(island._is_target_reached() for island in self.populations)
 
     def _update_best(self, generations: int):
         """
@@ -327,6 +397,13 @@ class Islands:
         :return: Name of the condition, or None if it has to continue
         :rtype: Optional[str]
         """
+        if self._is_cancelled:
+            return "cancelled"
+        if self._is_target_reached():
+            return "target_fitness"
+        limit = self.config.max_evaluations
+        if limit is not None and self._count_evaluations() >= limit:
+            return "max_evaluations"
         if deadline is not None and time() >= deadline:
             return "time_limit"
         if self.generation >= self.max_generations:
@@ -380,6 +457,7 @@ class Islands:
         )
         settled.fitness = traveller.fitness
         settled.violation = traveller.violation
+        settled.data = traveller.data
         return settled
 
     def _record(self):
@@ -392,7 +470,7 @@ class Islands:
             best = float(self.best.fitness) if self.best.is_feasible else None
         record = {
             "generation": self.generation,
-            "evaluations": sum(i._count_evaluations for i in self.populations),
+            "evaluations": self._count_evaluations(),
             "elapsed_time": self._elapsed_time,
             "best_fitness": best,
         }

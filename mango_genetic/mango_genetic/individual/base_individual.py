@@ -14,6 +14,9 @@ class Individual:
     about its parents and configuration. The class supports different encoding types
     (real, binary, integer) and provides methods for mutation and genetic operations.
 
+    The attribute ``data`` has the information returned by the evaluator with the
+    fitness, if there is any.
+
     :param genes: Initial genetic information as numpy array
     :type genes: numpy.ndarray, optional
     :param idx: Unique identifier for the individual
@@ -27,6 +30,7 @@ class Individual:
     def __init__(self, genes=None, idx: int = 0, parents: tuple = None, config=None):
         self.fitness = None
         self.violation = 0.0
+        self.data = None
         self.idx = idx
         self.config = config
         self.parents_idx = None
