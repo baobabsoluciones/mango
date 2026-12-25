@@ -11,6 +11,8 @@ Added
 - ``seed`` parameter to reproduce the results without using the global random generators
 - ``time_limit`` and ``max_stagnation`` stop conditions
 - ``stop_reason`` attribute with the condition that stopped the algorithm
+- ``workers`` parameter to calculate the fitness in several processes
+- ``Problem.calculate_fitness_batch`` to calculate the fitness of all the individuals in one call
 - ``initial_solutions`` argument in ``Population`` to start from known solutions
 
 Fixed

@@ -23,6 +23,7 @@ In this section we have the main controls of the genetic algorithm:
 - **seed**: The seed for the random numbers. It has to be an integer value. With a seed the results can be reproduced, and they do not depend on other code that uses random numbers. If it is not set, or it is negative, the global generators of `random` and `numpy.random` are used.
 - **time_limit**: The maximum time in seconds of each run. It has to be a float value. If it is not set, or it is 0, there is no limit.
 - **max_stagnation**: The number of generations in a row without improving the best solution after which the GA stops. It has to be an integer value. If it is not set, or it is 0, this condition is not used.
+- **workers**: The number of processes used to calculate the fitness. It has to be an integer value and it defaults to 1, which means that everything runs in the current process. See :doc:`usage` for more information.
 
 An example of the `.yml` file can be seen following:
 

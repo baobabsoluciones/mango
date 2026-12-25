@@ -7,6 +7,7 @@ import numpy as np
 from mango_genetic.config import GeneticBaseConfig
 from mango_genetic.individual import Individual
 from mango_genetic.problem import Problem
+from mango_genetic.shared.evaluation import FitnessEvaluator
 from mango_genetic.shared.exceptions import GeneticDiversity, ConfigurationError
 from mango_genetic.shared.random_source import RandomSource
 
@@ -60,6 +61,8 @@ class Population:
         self._max_stagnation = self.config("max_stagnation", 0)
         self._stagnant_generations = 0
         self.stop_reason = None
+        self._workers = self.config("workers", 1)
+        self._fitness_evaluator = None
 
         # selection params
         self._selection_type = self.config("selection")
@@ -188,8 +191,21 @@ class Population:
 
         The time limit is checked between generations, so the total time can exceed
         it by the duration of one generation.
-        """
 
+        If the configuration has more than one worker, the processes that calculate
+        the fitness are open during the whole run.
+        """
+        with FitnessEvaluator(self.evaluator, self._workers) as fitness_evaluator:
+            self._fitness_evaluator = fitness_evaluator
+            try:
+                self._evolve()
+            finally:
+                self._fitness_evaluator = None
+
+    def _evolve(self):
+        """
+        Create the first population, if needed, and evolve it until it has to stop.
+        """
         start = monotonic()
         self.stop_reason = None
         self._stagnant_generations = 0
@@ -927,14 +943,16 @@ class Population:
         Update fitness values for individuals in the given population.
 
         Evaluates fitness for all individuals that don't already have a fitness value,
-        using the configured evaluator function or class.
+        using the configured evaluator function or class. During a run with more than
+        one worker they are evaluated in parallel.
 
         :param population: Array of individuals to evaluate
         :type population: numpy.ndarray
         """
-        for ind in population:
-            if ind.fitness is None:
-                ind.fitness = self.evaluator(ind.genes)
+        pending = [ind for ind in population if ind.fitness is None]
+        evaluate = self._fitness_evaluator or FitnessEvaluator(self.evaluator)
+        for ind, fitness in zip(pending, evaluate([ind.genes for ind in pending])):
+            ind.fitness = fitness
 
     # -------------------
     # Replacement

@@ -39,7 +39,7 @@ def sphere(genes):
 
 
 OPTIONAL_PARAMETERS = {
-    "main": ["seed", "time_limit", "max_stagnation"],
+    "main": ["seed", "time_limit", "max_stagnation", "workers"],
     "crossover": ["offspring_size"],
 }
 
