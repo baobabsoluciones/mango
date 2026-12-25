@@ -12,7 +12,7 @@ Features
 --------
 
 **Individual Management**
-- Base classes for representing individuals with different encoding types (real, binary, integer)
+- Base classes for representing individuals with different encoding types (real, binary, integer, permutation)
 
 **Population Control**
 - Population management with configurable size and generation limits
@@ -21,7 +21,7 @@ Features
 - Multiple selection strategies including roulette wheel, tournament, rank-based, and elitism
 
 **Crossover Operators**
-- Various crossover methods like blend, one-split, two-split, linear, flat, gaussian, and mask
+- Various crossover methods like blend, one-split, two-split, linear, flat, gaussian, mask, and OX and PMX for permutations
 
 **Mutation Control**
 - Configurable mutation rates with static, adaptive, gene-based, and population-based approaches

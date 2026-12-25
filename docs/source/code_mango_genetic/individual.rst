@@ -40,6 +40,14 @@ The real encoding is used to represent real values. It is the most flexible enco
 This encoding allows the better range for exploring the solution space and allows for almost all crossover methods to be used, but as with the integer encoding, if the range of possible values for each gene is big it can make convergence harder for the genetic algorithm.
 
 
+Permutation encoding
+~~~~~~~~~~~~~~~~~~~~
+
+The permutation encoding is used when the solution is an order, for example the sequence of jobs in a machine or the route of a vehicle. The genes are the values from 0 to :attr:`gene_length` - 1, each of them exactly once.
+
+The usual crossovers and mutations would repeat some values and lose others, so this encoding has its own ones: the crossovers :ref:`ox<ox-label>` and :ref:`pmx<pmx-label>`, and the mutations `swap`, `insertion` and `inversion`.
+
+
 Mutation
 =========
 
@@ -80,6 +88,16 @@ It is implemented on :meth:`mutate_integer<mango_genetic.individual.Individual._
 This mutation process is called random-resetting. A random gene is selected and its value is changed to a random value between the minimum and maximum values allowed.
 
 It is implemented on :meth:`mutate_real<mango_genetic.individual.Individual._mutate_real>`.
+
+**Permutation**:
+
+Two different positions are randomly selected and the order of the genes is changed depending on the parameter :attr:`permutation_mutation`. With the genes ``0 1 2 3 4 5`` and the positions 1 and 4 the results are:
+
+- ``swap``: both genes are exchanged, ``0 4 2 3 1 5``.
+- ``insertion``: the first gene is moved to the position of the second one, ``0 2 3 4 1 5``. It can also move in the other direction.
+- ``inversion``: the genes between both positions are reversed, ``0 4 3 2 1 5``. It is the default value, and it is usually a good choice for routes, as it only changes two of the connections between genes.
+
+It is implemented on :meth:`mutate_permutation<mango_genetic.individual.Individual._mutate_permutation>`.
 
 Implementation
 ===============

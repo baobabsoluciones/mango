@@ -32,7 +32,7 @@ In this crossover a split point is randomly selected and two children are create
     One split crossover
 
 .. tip::
-    This crossover can be used for all types of encodings.
+    This crossover can be used for all types of encodings except permutations.
 
 This crossover process is implemented in the method: :meth:`one_split_crossover<mango_genetic.population.Population._one_split_crossover>`
 
@@ -50,7 +50,7 @@ In this crossover two split points are randomly selected and two children are cr
     Two split crossover
 
 .. tip::
-    This crossover can be used for all types of encodings.
+    This crossover can be used for all types of encodings except permutations.
 
 This crossover process is implemented in the method: :meth:`two_split_crossover<mango_genetic.population.Population._two_split_crossover>`
 
@@ -68,7 +68,7 @@ In this crossover a mask is randomly generated and two children are created from
     Mask crossover
 
 .. tip::
-    This crossover can be used for all types of encodings.
+    This crossover can be used for all types of encodings except permutations.
 
 This crossover process is implemented in the method: :meth:`mask_crossover<mango_genetic.population.Population._mask_crossover>`
 
@@ -189,6 +189,46 @@ The current implementation follows these steps:
     This crossover can only be used with real encoding.
 
 This crossover process is implemented in the method: :meth:`gaussian_crossover<mango_genetic.population.Population._gaussian_crossover>`.
+
+.. _ox-label:
+
+Order crossover (OX)
+~~~~~~~~~~~~~~~~~~~~
+
+Each child keeps a random segment of one parent in the same positions. The rest of the genes are placed after the segment, starting again at the beginning when the end is reached, in the order in which they appear in the other parent. For example, if the segment is the one between the bars:
+
+.. code-block:: text
+
+    parent 1:  1 2 3 | 4 5 6 7 | 8 9
+    parent 2:  9 3 7 | 8 2 6 5 | 1 4
+    child 1:   3 8 2 | 4 5 6 7 | 1 9
+
+It mostly preserves which genes are next to each other, so it is usually a good choice for routes.
+
+.. warning::
+    This crossover can only be used with permutation encoding.
+
+This crossover process is implemented in the method: :meth:`ox_crossover<mango_genetic.population.Population._ox_crossover>`.
+
+.. _pmx-label:
+
+Partially mapped crossover (PMX)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Each child keeps a random segment of one parent in the same positions. The other positions take the gene of the other parent. If that gene is already in the segment, it takes the one that was replaced by it. For example:
+
+.. code-block:: text
+
+    parent 1:  1 2 3 | 4 5 6 7 | 8 9
+    parent 2:  9 3 7 | 8 2 6 5 | 1 4
+    child 1:   9 3 2 | 4 5 6 7 | 1 8
+
+It mostly preserves the position of the genes, so it is usually a good choice when the position matters more than the neighbours.
+
+.. warning::
+    This crossover can only be used with permutation encoding.
+
+This crossover process is implemented in the method: :meth:`pmx_crossover<mango_genetic.population.Population._pmx_crossover>`.
 
 Morphology crossover
 ~~~~~~~~~~~~~~~~~~~~

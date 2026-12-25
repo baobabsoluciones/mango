@@ -8,6 +8,7 @@ from mango_genetic.const import (
     CROSSOVER_METHODS,
     REPLACEMENT_METHODS,
     MUTATION_CONTROL_METHODS,
+    PERMUTATION_MUTATION_METHODS,
 )
 
 
@@ -80,6 +81,13 @@ class GeneticBaseConfig(BaseConfig):
         ],
         "mutation": [
             ConfigParameter("generation_adaptative", int, default=10),
+            ConfigParameter(
+                "permutation_mutation",
+                str,
+                default="inversion",
+                validate=PERMUTATION_MUTATION_METHODS,
+                required=False,
+            ),
         ],
     }
 
@@ -97,8 +105,49 @@ class GeneticBaseConfig(BaseConfig):
             ValueError: If a parameter without a default value, or an optional
                 parameter that is present in the file, has an invalid value
         """
-        super().__init__(filename, self.__params)
+        super().__init__(filename, self._get_params(filename))
         self._check_optional_params()
+
+    @staticmethod
+    def _read_file(filename) -> ConfigParser:
+        """
+        Read the configuration file without validating its values.
+
+        :param filename: Path to the configuration file
+        :type filename: str
+        :return: Parser with the content of the file, empty if it does not exist
+        :rtype: ConfigParser
+        """
+        parser = ConfigParser()
+        parser.optionxform = lambda option: option
+        parser.read(filename)
+        return parser
+
+    def _get_params(self, filename) -> dict:
+        """
+        Get the parameters that apply to the encoding of the file.
+
+        The genes of a permutation go from 0 to gene_length - 1, so the parameters
+        with their bounds are not needed and are ignored.
+
+        :param filename: Path to the configuration file
+        :type filename: str
+        :return: Parameters of each section
+        :rtype: dict
+        """
+        encoding = self._read_file(filename).get(
+            "individual", "encoding", fallback=None
+        )
+        if encoding != "permutation":
+            return self.__params
+
+        params = dict(self.__params)
+        params["individual"] = [
+            param
+            for param in params["individual"]
+            if param.name not in ("gene_min_value", "gene_max_value")
+        ]
+        return params
 
     def _check_optional_params(self):
         """
@@ -109,11 +158,7 @@ class GeneticBaseConfig(BaseConfig):
 
         :raises ValueError: If any of the values is not valid
         """
-        parser = ConfigParser()
-        parser.optionxform = lambda option: option
-        with open(self.file_name) as file:
-            parser.read_file(file)
-
+        parser = self._read_file(self.file_name)
         for section, params in self.__params.items():
             for param in params:
                 if not param.required and parser.has_option(section, param.name):
