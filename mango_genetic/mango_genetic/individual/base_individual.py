@@ -251,7 +251,8 @@ class Individual:
 
         Applies mutation to the individual's genes with the specified probability.
         The mutation process continues until the probability check fails, meaning
-        an individual can have multiple genes mutated in a single call.
+        an individual can have multiple genes mutated in a single call, up to as many
+        mutations as genes it has.
 
         :param mutation_prob: Probability of mutation (0.0 to 1.0)
         :type mutation_prob: float
@@ -262,21 +263,20 @@ class Individual:
         Example:
             >>> individual.mutate(mutation_prob=0.1)  # 10% chance of mutation
         """
-        keep = True
-        while keep:
-            chance = uniform(0, 1)
-            if chance <= mutation_prob:
-                if self.encoding == "real":
-                    self._mutate_real()
-                elif self.encoding == "binary":
-                    self._mutate_binary()
-                elif self.encoding == "integer":
-                    self._mutate_integer()
-                else:
-                    raise NotImplemented("Only real encoding is implemented for now")
-                self._hash = self.__hash__()
+        for _ in range(self.gene_length):
+            if uniform(0, 1) > mutation_prob:
+                break
+            if self.encoding == "real":
+                self._mutate_real()
+            elif self.encoding == "binary":
+                self._mutate_binary()
+            elif self.encoding == "integer":
+                self._mutate_integer()
             else:
-                keep = False
+                raise NotImplementedError(
+                    f"Mutation is not implemented for encoding {self.encoding}"
+                )
+            self._hash = self.__hash__()
 
     def _mutate_binary(self):
         """
@@ -296,7 +296,7 @@ class Individual:
         between the minimum and maximum bounds (inclusive).
         """
         gene_position = randint(0, self.gene_length - 1)
-        self.genes[gene_position] = randint(self.min_bound, self.max_bound)
+        self.genes[gene_position] = randint(int(self.min_bound), int(self.max_bound))
 
     def _mutate_real(self):
         """
@@ -327,7 +327,7 @@ class Individual:
         Raises:
             NotImplementedError: This method must be implemented by subclasses
         """
-        raise NotImplemented
+        raise NotImplementedError
 
     def copy(self) -> "Individual":
         """

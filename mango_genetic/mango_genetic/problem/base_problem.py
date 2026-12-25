@@ -43,7 +43,7 @@ class Problem(ABC):
         Raises:
             NotImplementedError: This method must be implemented by subclasses
         """
-        raise NotImplemented
+        raise NotImplementedError
 
     def __call__(self, x):
         """
