@@ -13,6 +13,8 @@ Added
 - ``local_search`` parameter to improve the best individuals of each generation, controlled with the ``size`` and ``interval`` of ``LocalSearch``
 - The bounds can have a different value for each gene
 - ``Problem.calculate_violation`` to define constraints without adding penalties to the fitness. The individuals have the attributes ``violation`` and ``is_feasible``
+- ``Problem.calculate_violation`` can return a dictionary with the name of each constraint. The individuals have the attribute ``violations``, and the history the proportion of individuals that violate each one
+- ``several_objectives="priority"``, for objectives where the first one is always more important than the next ones
 - Several objectives with NSGA-II: ``objective`` can have one value for each objective, and the solutions are in ``Population.pareto_front``
 - With several objectives, the history has the ``hypervolume`` of the front, measured from ``reference_point``, and ``max_stagnation`` stops when it does not improve
 - ``sbx`` crossover and ``polynomial`` mutation for the ``real`` encoding, with the classes ``SBX`` and ``Polynomial``

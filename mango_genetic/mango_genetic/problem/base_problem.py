@@ -84,8 +84,9 @@ class Problem(ABC):
         :param x: Solution vector to evaluate
         :type x: numpy.ndarray
         :return: Total violation of the constraints. The solution is feasible if it is 0
-            or less
-        :rtype: float
+            or less. It can also be a dictionary with the name and the violation of each
+            constraint, which are added without the negative ones
+        :rtype: Union[float, dict]
 
         Example:
             >>> class Knapsack(Problem):
@@ -106,8 +107,9 @@ class Problem(ABC):
 
         :param x: Matrix with one solution in each row
         :type x: numpy.ndarray
-        :return: Total violation of each solution
-        :rtype: numpy.ndarray
+        :return: Total violation of each solution, or dictionary with the name of each
+            constraint and an array with its violation in each solution
+        :rtype: Union[numpy.ndarray, dict]
         """
         return np.array([self.calculate_violation(solution) for solution in x])
 

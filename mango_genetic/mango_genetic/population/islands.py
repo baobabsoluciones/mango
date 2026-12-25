@@ -223,9 +223,7 @@ class Islands:
         self._is_resumed = False
         self._is_exchange_pending = False
         self._saved_generation = 0
-        self._hypervolume = (
-            HypervolumeTracker(config) if config.is_multiobjective else None
-        )
+        self._hypervolume = HypervolumeTracker(config) if config.uses_pareto else None
 
         self._solutions = self._distribute(
             [] if initial_solutions is None else initial_solutions,
@@ -535,10 +533,16 @@ class Islands:
         self.generation = self._saved_generation = state["generation"]
         self.stop_reason = state["stop_reason"]
         self._is_exchange_pending = state["is_exchange_pending"]
-        self.history = state["history"]
+        self.history = [
+            {
+                name: tuple(value) if isinstance(value, list) else value
+                for name, value in record.items()
+            }
+            for record in state["history"]
+        ]
         self._elapsed_time = state["elapsed_time"]
         self._stagnant_generations = state["stagnant_generations"]
-        if self.config.is_multiobjective:
+        if self.config.uses_pareto:
             self._hypervolume.set_state(state["hypervolume"])
         else:
             self.best = self.populations[state["best_island"]].best
@@ -646,7 +650,7 @@ class Islands:
         """
         Update the best individual of all the islands.
         """
-        if self.config.is_multiobjective:
+        if self.config.uses_pareto:
             return
         judge = self.populations[0]
         best = min(
@@ -662,7 +666,7 @@ class Islands:
         :param generations: Number of generations since the last time
         :type generations: int
         """
-        if self.config.is_multiobjective:
+        if self.config.uses_pareto:
             is_better = self._hypervolume.is_better(
                 self.history[-1]["hypervolume"],
                 min(
@@ -745,19 +749,19 @@ class Islands:
             idx=island._count_individuals,
             config=island.config,
         )
-        settled.fitness = traveller.fitness
-        settled.violation = traveller.violation
-        settled.data = traveller.data
+        settled.set_result(traveller.get_result())
         return settled
 
     def _record(self):
         """
         Add the state of the islands to the history, and log it if it is configured.
         """
-        if self.config.is_multiobjective:
+        if self.config.uses_pareto:
             best = None
         else:
-            best = float(self.best.fitness) if self.best.is_feasible else None
+            best = None
+            if self.best.is_feasible:
+                best = Population._to_number(self.best.fitness)
         record = {
             "generation": self.generation,
             "evaluations": self._count_evaluations(),
@@ -765,14 +769,14 @@ class Islands:
             "elapsed_time": self._elapsed_time,
             "best_fitness": best,
         }
-        if self.config.is_multiobjective:
+        if self.config.uses_pareto:
             self._hypervolume.join_reference_points(
                 island.reference_point for island in self.populations
             )
             record["hypervolume"] = self._hypervolume.measure(self.pareto_front, [])
         self.history.append(record)
         if self.config.log_interval is not None:
-            name = "hypervolume" if self.config.is_multiobjective else "best_fitness"
+            name = "hypervolume" if self.config.uses_pareto else "best_fitness"
             log.info(
                 "Generation %d: %d evaluations, %.1f s, %s %s",
                 self.generation,

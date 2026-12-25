@@ -15,7 +15,8 @@ class Individual:
     (real, binary, integer) and provides methods for mutation and genetic operations.
 
     The attribute ``data`` has the information returned by the evaluator with the
-    fitness, if there is any.
+    fitness, if there is any. If the constraints have names, ``violations`` is a
+    dictionary with how much each of them is violated, and ``violation`` is the total.
 
     :param genes: Initial genetic information as numpy array
     :type genes: numpy.ndarray, optional
@@ -30,6 +31,7 @@ class Individual:
     def __init__(self, genes=None, idx: int = 0, parents: tuple = None, config=None):
         self.fitness = None
         self.violation = 0.0
+        self.violations = None
         self.data = None
         self.crossover_type = None
         self.mutation_type = config.mutation.type if config else None
@@ -222,6 +224,24 @@ class Individual:
         :type value: float
         """
         self._violation = value
+
+    def set_result(self, result: tuple):
+        """
+        Set the result of evaluating the individual.
+
+        :param result: Fitness, violation, data and violations
+        :type result: tuple
+        """
+        self.fitness, self.violation, self.data, self.violations = result
+
+    def get_result(self) -> tuple:
+        """
+        Get the result of evaluating the individual.
+
+        :return: Fitness, violation, data and violations
+        :rtype: tuple
+        """
+        return self.fitness, self.violation, self.data, self.violations
 
     @property
     def is_feasible(self) -> bool:

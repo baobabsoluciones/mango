@@ -143,6 +143,11 @@ class GeneticConfig(BaseModel):
     :param objective: Direction of the optimization, ``min`` or ``max``. With several
         objectives, a sequence with the direction of each of them
     :type objective: Union[str, Sequence[str]]
+    :param several_objectives: How the solutions are compared if there are several
+        objectives. With ``pareto`` the result is the Pareto front. With ``priority``
+        there is a single best solution: the first objective is the most important one,
+        and each of the others is only used if the previous ones are equal
+    :type several_objectives: str
     :param encoding: Type, number and bounds of the genes
     :type encoding: Union[Real, Integer, Binary, Permutation, Categorical, Mixed]
     :param crossover: How the children are created from their parents
@@ -230,6 +235,7 @@ class GeneticConfig(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     objective: Union[Direction, Annotated[Tuple[Direction, ...], Field(min_length=2)]]
+    several_objectives: Literal["pareto", "priority"] = "pareto"
     encoding: AnyEncoding
     crossover: AnyCrossover
     mutation: Optional[AnyMutation] = None
@@ -347,10 +353,15 @@ class GeneticConfig(BaseModel):
 
         if self.replacement == "only-offspring":
             self._check_only_offspring()
-        if self.is_multiobjective:
+        if self.uses_pareto:
             self._check_multiobjective()
         elif self.reference_point is not None:
-            raise ValueError("reference_point can only be used with several objectives")
+            raise ValueError(
+                "reference_point can only be used with several objectives without "
+                "priorities"
+            )
+        if self.several_objectives == "priority":
+            self._check_priority()
         return self
 
     def _check_only_offspring(self):
@@ -370,6 +381,19 @@ class GeneticConfig(BaseModel):
                 f"({self.offspring_size}) to be at least population_size "
                 f"({self.population_size})"
             )
+
+    def _check_priority(self):
+        """
+        Check that no parameter needs a single fitness value for each individual.
+
+        :raises ValueError: If any parameter is not valid with priorities
+        """
+        if not self.is_multiobjective:
+            raise ValueError("priority can only be used with several objectives")
+        if self.mutation.adapt_every is not None:
+            raise ValueError("adapt_every can not be used with several objectives")
+        if self.target_fitness is not None:
+            raise ValueError("target_fitness can not be used with several objectives")
 
     def _check_multiobjective(self):
         """
@@ -415,6 +439,16 @@ class GeneticConfig(BaseModel):
         :rtype: bool
         """
         return isinstance(self.objective, tuple)
+
+    @property
+    def uses_pareto(self) -> bool:
+        """
+        Check if there are several objectives without priorities.
+
+        :return: True if the result is a Pareto front
+        :rtype: bool
+        """
+        return self.is_multiobjective and self.several_objectives == "pareto"
 
     @property
     def number_of_children(self) -> int:

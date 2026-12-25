@@ -137,7 +137,7 @@ class TestChunks(TestCase):
             fitness_evaluator._map = record
             for number in numbers:
                 genes = [np.full(3, float(i)) for i in range(number)]
-                fitness = [value for value, _, _ in fitness_evaluator(genes)]
+                fitness = [value for value, *_ in fitness_evaluator(genes)]
                 self.assertEqual(fitness, [3 * i**2 for i in range(number)])
         return sizes
 
