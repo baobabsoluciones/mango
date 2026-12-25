@@ -14,6 +14,7 @@ Added
 - The bounds can have a different value for each gene
 - ``Problem.calculate_violation`` to define constraints without adding penalties to the fitness. The individuals have the attributes ``violation`` and ``is_feasible``
 - ``Problem.calculate_violation`` can return a dictionary with the name of each constraint. The individuals have the attribute ``violations``, and the history the proportion of individuals that violate each one
+- ``constraints="adaptive-penalty"``, to use the solutions that violate the constraints a little during the search
 - ``algorithm="l-shade"``, a differential evolution for real genes that adapts its parameters and does not need any operator
 - Replacement ``diversity``, which keeps the individuals that are good or different from the others
 - ``several_objectives="priority"``, for objectives where the first one is always more important than the next ones

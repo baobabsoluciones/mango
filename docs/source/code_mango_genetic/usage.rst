@@ -330,7 +330,26 @@ There are some things to take into account when using constraints:
 - If the constraints have different units, divide each of them by a reference value, such as its limit, so that one does not hide the others.
 - With equality constraints between real numbers, subtract a small tolerance from the violation. If not, no solution would be feasible.
 - If there is a simple way to make a solution valid, a ``repair`` function is an alternative, as all the solutions are then feasible.
+- If the best solutions are at the limit of the constraints, try the adaptive penalty of the next section.
 - To calculate the violation of all the solutions at once, implement :meth:`calculate_violation_batch<mango_genetic.problem.Problem.calculate_violation_batch>`.
+
+Adaptive penalty
+----------------
+
+The rules of Deb remove the infeasible solutions very soon. If the constraints are tight, a solution that violates them a little can be the way to a better feasible one. With the adaptive penalty of :cite:`vidal2012hybrid` those solutions can survive, because all of them are compared by their fitness plus a penalty:
+
+.. code-block:: python
+
+    config = GeneticConfig(
+        ...
+        constraints="adaptive-penalty",
+    )
+
+The penalty is the violation multiplied by a weight. The first weight makes the highest violation as important as the difference between the best and the worst fitness. Then, in each generation, it increases by 10% if less than 30% of the children are feasible, and it decreases if there are more than 50%. These limits can be changed with ``AdaptivePenalty(feasible_share=(0.3, 0.5))``. The weight of each generation is in the history, in ``penalty``.
+
+:attr:`best` is always the best feasible solution, if any was found. The population can have infeasible solutions with a better fitness until the end.
+
+It needs that the fitness of the infeasible solutions makes sense. If it does not, for example because it is always 0, use the default rules, ``feasible-first``. It can not be used with several objectives nor with ``l-shade``.
 
 Options and genes of different types
 ====================================

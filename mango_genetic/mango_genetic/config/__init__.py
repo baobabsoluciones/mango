@@ -6,6 +6,7 @@ from .operators import (
     PMX,
     SBX,
     UOBX,
+    AdaptivePenalty,
     AutoCrossover,
     AutoMutation,
     Backup,

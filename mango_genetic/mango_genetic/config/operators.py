@@ -496,6 +496,47 @@ class Diversity(BaseModel):
 
 
 # -------------------
+# Constraints
+# -------------------
+class AdaptivePenalty(BaseModel):
+    """
+    The violation of the constraints makes the fitness worse, with a weight that changes.
+
+    A good solution that violates a constraint a little can survive, so the search can
+    use the solutions at both sides of the limit. The weight changes to keep the share of
+    feasible children between two values. The best solution is always the best feasible
+    one, if there is any.
+
+    :param feasible_share: Lowest and highest share of feasible children. Below the first
+        one the weight increases, and above the second one it decreases
+    :type feasible_share: Tuple[float, float]
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    type: Literal["adaptive-penalty"] = "adaptive-penalty"
+    feasible_share: Tuple[float, float] = (0.3, 0.5)
+
+    @field_validator("feasible_share")
+    @classmethod
+    def _check_feasible_share(cls, value: Tuple[float, float]) -> Tuple[float, float]:
+        """
+        Check that the shares are sorted.
+
+        :param value: Shares given by the user
+        :type value: Tuple[float, float]
+        :return: The same values
+        :rtype: Tuple[float, float]
+        :raises ValueError: If they are not between 0 and 1 or they are not sorted
+        """
+        if not 0 <= value[0] <= value[1] <= 1:
+            raise ValueError(
+                "feasible_share should have two values from 0 to 1, sorted"
+            )
+        return value
+
+
+# -------------------
 # Local search
 # -------------------
 class LocalSearch(BaseModel):

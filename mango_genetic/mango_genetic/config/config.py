@@ -24,6 +24,7 @@ from mango_genetic.config.operators import (
     PMX,
     SBX,
     UOBX,
+    AdaptivePenalty,
     AutoCrossover,
     AutoMutation,
     Backup,
@@ -149,6 +150,19 @@ AnyAlgorithm = Union[
         ),
     ],
 ]
+AnyConstraints = Union[
+    Literal["feasible-first"],
+    Annotated[
+        AdaptivePenalty,
+        BeforeValidator(
+            lambda value: (
+                AdaptivePenalty()
+                if value in ("adaptive-penalty", AdaptivePenalty)
+                else value
+            )
+        ),
+    ],
+]
 AnyReplacement = Union[
     Literal["elitist", "elitist-stochastic", "random", "only-offspring"],
     Annotated[
@@ -193,6 +207,10 @@ class GeneticConfig(BaseModel):
     :param replacement: Which individuals survive: ``elitist``, ``diversity``,
         ``elitist-stochastic``, ``random`` or ``only-offspring``
     :type replacement: Union[str, Diversity]
+    :param constraints: How the solutions that violate the constraints are compared. With
+        ``feasible-first`` they are worse than any feasible one. With
+        ``adaptive-penalty`` their fitness gets worse with the violation
+    :type constraints: Union[str, AdaptivePenalty]
     :param population_size: Number of individuals of the population
     :type population_size: int
     :param offspring_size: Number of children of each generation, population_size by
@@ -275,6 +293,7 @@ class GeneticConfig(BaseModel):
     mutation: Optional[AnyMutation] = None
     selection: AnySelection = Tournament()
     replacement: AnyReplacement = "elitist"
+    constraints: AnyConstraints = "feasible-first"
     population_size: int = Field(100, ge=2)
     offspring_size: Optional[int] = Field(None, ge=1)
     avoid_duplicates: bool = True
@@ -428,6 +447,15 @@ class GeneticConfig(BaseModel):
             )
         if self.several_objectives == "priority":
             self._check_priority()
+        if self.constraints != "feasible-first":
+            if self.is_multiobjective:
+                raise ValueError(
+                    "adaptive-penalty can not be used with several objectives"
+                )
+            if self.algorithm != "genetic":
+                raise ValueError(
+                    f"adaptive-penalty can not be used with {self.algorithm.type}"
+                )
         return self
 
     def _check_l_shade(self):
