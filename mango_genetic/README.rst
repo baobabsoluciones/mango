@@ -38,6 +38,9 @@ Features
 **Constraints**
 - Constraints separated from the fitness, without penalties to adjust
 
+**Run Control**
+- Limits of time, generations, evaluations and stagnation, a target fitness, and a function called after each generation to show the progress or cancel
+
 **History and Logging**
 - Fitness, diversity and time of each generation
 

@@ -91,6 +91,9 @@ Only **objective**, **encoding** and **crossover** are required.
 - **max_generations**: The maximum number of generations. It defaults to 500.
 - **time_limit**: The maximum time in seconds of each run. By default there is no limit.
 - **max_stagnation**: The number of generations in a row without improving the best solution after which the GA stops. By default this condition is not used.
+- **max_evaluations**: The maximum number of solutions evaluated since the beginning. By default there is no limit.
+- **target_fitness**: The fitness that is good enough to stop. By default this condition is not used.
+- **on_generation**: A function that is called after each generation. See :doc:`usage`.
 - **seed**: The seed for the random numbers. With a seed the results can be reproduced, and they do not depend on other code that uses random numbers. By default the global generators of `random` and `numpy.random` are used.
 - **workers**: The number of processes used to calculate the fitness. It defaults to 1, which means that everything runs in the current process. See :doc:`usage`.
 - **log_interval**: The number of generations between two log messages with the state of the population. By default only the start and the end are logged. See :doc:`usage`.

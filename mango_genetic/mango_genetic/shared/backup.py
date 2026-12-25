@@ -1,12 +1,27 @@
 import json
 import os
 from pathlib import Path
-from typing import Dict, Tuple, Union
+from typing import Any, Dict, Tuple, Union
 from zipfile import BadZipFile
 
 import numpy as np
 
 BACKUP_VERSION = 1
+
+
+def _to_json(value: Any) -> Any:
+    """
+    Convert an object of numpy to one that can be written in JSON.
+
+    :param value: Object to convert
+    :type value: Any
+    :return: Number, text or list
+    :rtype: Any
+    :raises TypeError: If it is not an object of numpy
+    """
+    if isinstance(value, (np.ndarray, np.generic)):
+        return value.tolist()
+    raise TypeError(f"{type(value).__name__} is not supported")
 
 
 def write_backup(
@@ -28,7 +43,13 @@ def write_backup(
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    text = json.dumps({"version": BACKUP_VERSION, **state})
+    try:
+        text = json.dumps({"version": BACKUP_VERSION, **state}, default=_to_json)
+    except TypeError as error:
+        raise TypeError(
+            f"The data of the individuals can not be saved. It can only have numbers, "
+            f"text, lists, dictionaries and arrays: {error}"
+        ) from error
     try:
         with open(temporary, "wb") as file:
             np.savez(file, state=np.array(text), **arrays)

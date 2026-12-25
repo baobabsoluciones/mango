@@ -102,6 +102,52 @@ To follow a run while it is working, show the messages of the logger ``mango_gen
 
     Generation 50: best fitness 12.4, diversity 98%, 5100 evaluations, 1.3 s
 
+Progress and cancellation
+=========================
+
+The parameter ``on_generation`` is a function that is called after each generation, and after evaluating the first population. It receives the population, so it can be used to show the progress in an application. To stop the algorithm, call :meth:`cancel<mango_genetic.population.Population.cancel>`:
+
+.. code-block:: python
+
+    def update(population):
+        record = population.history[-1]
+        progress.show(record["generation"], record["best_fitness"])
+        if progress.is_cancelled:
+            population.cancel()
+
+    config = GeneticConfig(
+        objective="min",
+        encoding=Real(length=100, lower=-32.768, upper=32.768),
+        crossover="blend",
+        on_generation=update,
+    )
+
+The function runs in the main process, so if it is slow the algorithm is slower. The method ``cancel`` can also be called from another thread. In both cases ``stop_reason`` is ``cancelled``, and the best solution found is available as usual.
+
+More information about each solution
+====================================
+
+Sometimes calculating the fitness gives other useful values, such as the parts of a cost. To keep them, return an ``Evaluation`` instead of only the fitness. The values are in the attribute ``data`` of each individual:
+
+.. code-block:: python
+
+    from mango_genetic.problem import Evaluation
+
+    def evaluate(genes):
+        costs = simulate(genes)
+        return Evaluation(costs.mean(), data={"median": np.median(costs)})
+
+    population = Population(config, evaluate)
+    population.run()
+    print(population.best.fitness, population.best.data["median"])
+
+There are some things to take into account when using it:
+
+- The data can be any object and the algorithm does not use it.
+- In :meth:`calculate_fitness_batch<mango_genetic.problem.Problem.calculate_fitness_batch>`, return one ``Evaluation`` with the fitness of all the solutions and a list with the data of each of them.
+- The data of the last solutions evaluated is kept in memory, up to ``cache_size``. If it is big, use a smaller ``cache_size``.
+- To use ``backup``, the data can only have numbers, text, lists, arrays and dictionaries with text keys. When it is loaded, the tuples and the arrays are lists.
+
 Save and resume
 ===============
 
@@ -358,5 +404,6 @@ There are some things to take into account when using islands:
 - The result is the same with any number of ``workers``, and the requirements are the same as in the evaluation in several processes. The functions of the configuration, such as a custom crossover, also have to be defined in a module.
 - With a high ``interval`` the islands are more independent. It keeps more diversity, but each island is a small population that converges slower.
 - ``max_stagnation`` takes into account the best solution of all the islands, and it is checked after each exchange.
+- ``max_evaluations`` is the total of all the islands. ``on_generation`` is called after each exchange, and it receives the islands.
 - With several objectives, the solutions are in :attr:`pareto_front`.
 - The parameter ``backup`` can not be used.
