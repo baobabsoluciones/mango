@@ -9,7 +9,7 @@ import numpy as np
 from mango_genetic.config import GeneticBaseConfig
 from mango_genetic.individual import Individual
 from mango_genetic.population import Population
-from mango_genetic.shared.exceptions import ConfigurationError, GeneticDiversity
+from mango_genetic.shared.exceptions import ConfigurationError
 
 DEFAULT_SECTIONS = {
     "main": {
@@ -38,13 +38,19 @@ def sphere(genes):
     return float((genes**2).sum())
 
 
-def build_config(omit=(), offspring_size=None, **changes):
+OPTIONAL_PARAMETERS = {
+    "main": ["seed", "time_limit", "max_stagnation"],
+    "crossover": ["offspring_size"],
+}
+
+
+def build_config(omit=(), **changes):
     """
     Create a configuration from the default sections of this module.
 
     :param omit: names of the parameters that are left out of the file
-    :param offspring_size: value of the parameter, left out of the file if None
-    :param changes: values of the parameters that differ from the default sections
+    :param changes: values of the parameters that differ from the default sections.
+        The optional parameters are left out of the file if they are None
     :return: the configuration
     """
     lines = []
@@ -53,8 +59,9 @@ def build_config(omit=(), offspring_size=None, **changes):
         for name, value in params.items():
             if name not in omit:
                 lines.append(f"{name} = {changes.get(name, value)}")
-        if section == "crossover" and offspring_size is not None:
-            lines.append(f"offspring_size = {offspring_size}")
+        for name in OPTIONAL_PARAMETERS.get(section, []):
+            if changes.get(name) is not None:
+                lines.append(f"{name} = {changes[name]}")
 
     with tempfile.TemporaryDirectory() as folder:
         path = os.path.join(folder, "test.cfg")
@@ -81,13 +88,6 @@ def build_population(fitness_values, offspring_fitness=(), **changes):
     if len(offspring_fitness) > 0:
         population.offspring = build_individuals(offspring_fitness, config)
     return population
-
-
-def run_ignoring_diversity(population):
-    try:
-        population.run()
-    except GeneticDiversity:
-        pass
 
 
 class SeededTestCase(TestCase):
@@ -224,7 +224,7 @@ class TestReplacement(SeededTestCase):
                         max_generations=5,
                     )
                     population = Population(config, sphere)
-                    run_ignoring_diversity(population)
+                    population.run()
                     self.assertEqual(len(population.population), population_size)
 
     def test_only_offspring_with_few_offspring_is_rejected(self):
@@ -253,7 +253,7 @@ class TestBest(SeededTestCase):
                             replacement=replacement, optimization_objective=objective
                         )
                         population = Population(config, evaluate)
-                        run_ignoring_diversity(population)
+                        population.run()
                         self.assertEqual(population.best.fitness, best_of(evaluated))
 
     def test_maximizing_is_equivalent_to_minimizing_the_opposite(self):
@@ -267,7 +267,7 @@ class TestBest(SeededTestCase):
                         selection=selection, optimization_objective=objective
                     )
                     population = Population(config, lambda x: sign * sphere(x))
-                    run_ignoring_diversity(population)
+                    population.run()
                     results.append(sign * population.best.fitness)
                 self.assertEqual(*results)
 
@@ -404,7 +404,7 @@ class TestMutation(SeededTestCase):
                     mutation_base_rate=0.8,
                 )
                 population = Population(config, sphere)
-                run_ignoring_diversity(population)
+                population.run()
                 genes = np.array([ind.genes for ind in population.population])
                 self.assertTrue(np.all((genes >= low) & (genes <= high)))
                 if encoding != "real":

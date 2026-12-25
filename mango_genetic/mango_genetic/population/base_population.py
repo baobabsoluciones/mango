@@ -1,13 +1,14 @@
 from collections import Counter
 from math import sqrt
-from random import randint
-from typing import Union
+from time import monotonic
+from typing import Iterable, Optional, Union
 
 import numpy as np
 from mango_genetic.config import GeneticBaseConfig
 from mango_genetic.individual import Individual
 from mango_genetic.problem import Problem
 from mango_genetic.shared.exceptions import GeneticDiversity, ConfigurationError
+from mango_genetic.shared.random_source import RandomSource
 
 
 class Population:
@@ -22,9 +23,21 @@ class Population:
     :type config: GeneticBaseConfig
     :param evaluator: Function or class for evaluating individual fitness
     :type evaluator: Union[callable, Problem]
+    :param initial_solutions: Genes of known solutions to include in the first
+        population. The rest of the population is generated randomly
+    :type initial_solutions: Iterable[numpy.ndarray], optional
+
+    After running, ``best`` has the best individual found and ``stop_reason`` tells why
+    the algorithm stopped: ``max_generations``, ``time_limit``, ``stagnation`` or
+    ``diversity``.
     """
 
-    def __init__(self, config, evaluator):
+    def __init__(
+        self,
+        config,
+        evaluator,
+        initial_solutions: Optional[Iterable[np.ndarray]] = None,
+    ):
         # General configuration
         self.config = config
         self.evaluator = evaluator
@@ -39,6 +52,14 @@ class Population:
         self._count_individuals = 0
         self._gene_length = self.config("gene_length")
         self._encoding = self.config("encoding")
+
+        # run control params
+        seed = self.config("seed", -1)
+        self._random = RandomSource(seed if seed >= 0 else None)
+        self._time_limit = self.config("time_limit", 0)
+        self._max_stagnation = self.config("max_stagnation", 0)
+        self._stagnant_generations = 0
+        self.stop_reason = None
 
         # selection params
         self._selection_type = self.config("selection")
@@ -102,6 +123,10 @@ class Population:
                 f"({self.population_size})"
             )
 
+        self._initial_solutions = self._check_initial_solutions(
+            [] if initial_solutions is None else initial_solutions
+        )
+
     # -------------------
     # Property methods
     # -------------------
@@ -157,28 +182,53 @@ class Population:
 
         Executes the genetic algorithm for the specified number of generations,
         performing selection, crossover, mutation, and replacement operations
-        in each generation. The algorithm can be stopped early due to low
-        genetic diversity or other stop conditions.
+        in each generation. The algorithm can stop earlier because of the time
+        limit, stagnation or low genetic diversity. The reason is stored in
+        stop_reason and the best individual found in best.
 
-        Raises:
-            GeneticDiversity: When genetic diversity becomes too low during
-                parent selection or stop phase evaluation
+        The time limit is checked between generations, so the total time can exceed
+        it by the duration of one generation.
         """
 
-        if self.generation == 1:
+        start = monotonic()
+        self.stop_reason = None
+        self._stagnant_generations = 0
+
+        if len(self.population) == 0:
             self.init_population()
+        if self.best is None:
             self.update_population()
+            self.update_best()
             self._coefficient_variation = self._calculate_coefficient_variation()
 
         while self.generation <= self.max_generations:
-            self.selection()
-            self.crossover()
+            if self._time_limit and monotonic() - start >= self._time_limit:
+                self.stop_reason = "time_limit"
+                return
+
+            try:
+                self.selection()
+                self.crossover()
+            except GeneticDiversity:
+                self.offspring = np.array([], dtype=Individual)
+                self.stop_reason = "diversity"
+                return
+
             self.mutate()
             self.update_population()
+            previous_best = self.best
             self.update_best()
+            if self.best is previous_best:
+                self._stagnant_generations += 1
+            else:
+                self._stagnant_generations = 0
             self.replace()
-            self.stop()
             self.generation += 1
+
+            if self.stop():
+                return
+
+        self.stop_reason = "max_generations"
 
     def continue_running(self, generations: int):
         """
@@ -187,34 +237,77 @@ class Population:
         Extends the maximum generation limit and continues the evolution process
         from where it previously stopped. This method works best when the algorithm
         stopped due to reaching the generation limit rather than low genetic diversity.
+        The time limit and the count of generations without improvement start again.
 
         :param generations: Number of additional generations to run
         :type generations: int
-
-        Raises:
-            GeneticDiversity: When genetic diversity becomes too low during
-                parent selection or stop phase evaluation
         """
         self.max_generations += generations
         self.run()
 
     def init_population(self):
         """
-        Initialize the population with random individuals.
+        Initialize the population with the initial solutions and random individuals.
 
-        Creates a population of random individuals with size equal to the
-        configured population_size. Each individual is created using the
+        The initial solutions go first and the population is completed up to the
+        configured population_size with random individuals, created using the
         Individual.create_random_individual method with the current configuration.
         """
         self.population = np.array(
             [
-                Individual.create_random_individual(i + 1, self.config)
-                for i in range(self.population_size)
+                Individual(genes=genes.copy(), idx=i + 1, config=self.config)
+                for i, genes in enumerate(self._initial_solutions)
+            ]
+            + [
+                Individual.create_random_individual(i + 1, self.config, self._random)
+                for i in range(len(self._initial_solutions), self.population_size)
             ],
             dtype=Individual,
         )
 
         self._count_individuals = len(self.population)
+
+    def _check_initial_solutions(self, solutions: Iterable[np.ndarray]) -> list:
+        """
+        Check that the initial solutions are valid for the configuration.
+
+        :param solutions: Genes of each solution
+        :type solutions: Iterable[numpy.ndarray]
+        :return: Genes of each solution as arrays with the type of the encoding
+        :rtype: list
+        :raises ValueError: If there are more solutions than population_size, or any
+            of them has a wrong length, values out of bounds or decimals in an
+            encoding that does not allow them
+        """
+        solutions = [np.array(genes, dtype=float) for genes in solutions]
+        if len(solutions) > self.population_size:
+            raise ValueError(
+                f"There are {len(solutions)} initial solutions, but population_size "
+                f"is {self.population_size}"
+            )
+
+        min_value = self.config("gene_min_value")
+        max_value = self.config("gene_max_value")
+        for i, genes in enumerate(solutions):
+            if genes.shape != (self._gene_length,):
+                raise ValueError(
+                    f"Initial solution {i} has shape {genes.shape}, but it should "
+                    f"have {self._gene_length} genes"
+                )
+            if not np.all((genes >= min_value) & (genes <= max_value)):
+                raise ValueError(
+                    f"Initial solution {i} has genes out of the bounds "
+                    f"[{min_value}, {max_value}]"
+                )
+            if self._encoding != "real" and np.any(genes != np.round(genes)):
+                raise ValueError(
+                    f"Initial solution {i} has decimals, which are not allowed with "
+                    f"encoding {self._encoding}"
+                )
+
+        if self._encoding == "real":
+            return solutions
+        return [genes.astype(int) for genes in solutions]
 
     def selection(self):
         """
@@ -366,21 +459,22 @@ class Population:
         Check stop conditions for the genetic algorithm.
 
         Evaluates whether the algorithm should stop based on population
-        characteristics. Currently checks for low genetic diversity by
-        examining fitness value distribution in the population.
+        characteristics. Checks for low genetic diversity, by examining the fitness
+        value distribution in the population, and for stagnation, if max_stagnation
+        is set. The reason is stored in stop_reason.
 
-        Returns:
-            bool: False (algorithm continues) or raises GeneticDiversity exception
-
-        Raises:
-            GeneticDiversity: When genetic diversity becomes too low
+        :return: True if the algorithm has to stop, False otherwise
+        :rtype: bool
         """
         fitness_diversity = Counter([ind.fitness for ind in self.population])
-        if len(fitness_diversity) == 1:
-            raise GeneticDiversity
-        if len(fitness_diversity) == 2:
-            if fitness_diversity.most_common(1)[0][1] == self.population_size - 1:
-                raise GeneticDiversity
+        most_common = fitness_diversity.most_common(1)[0][1]
+        if most_common >= self.population_size - 1:
+            self.stop_reason = "diversity"
+            return True
+
+        if self._max_stagnation and self._stagnant_generations >= self._max_stagnation:
+            self.stop_reason = "stagnation"
+            return True
 
         return False
 
@@ -471,7 +565,7 @@ class Population:
         find_winner = np.argmax if self._optimization_objective == "max" else np.argmin
 
         for _ in range(self._offspring_size * 2):
-            individuals = np.random.choice(
+            individuals = self._random.numpy.choice(
                 self.population_size, size=self._tournament_size, replace=False
             )
             wins[individuals[find_winner(fitness_values[individuals])]] += 1
@@ -503,19 +597,19 @@ class Population:
             GeneticDiversity: When unable to select different parents due to low diversity
         """
 
-        parents = np.random.choice(
+        parents = self._random.numpy.choice(
             self.population, size=1, replace=False, p=self.selection_probs
         )
 
         for i in range(n - 1):
-            next_parent = np.random.choice(
+            next_parent = self._random.numpy.choice(
                 self.population, size=1, replace=False, p=self.selection_probs
             )
             k = 0
 
             while next_parent in parents:
                 k += 1
-                next_parent = np.random.choice(
+                next_parent = self._random.numpy.choice(
                     self.population, size=1, replace=False, p=self.selection_probs
                 )
 
@@ -541,7 +635,7 @@ class Population:
         while len(self.offspring) < self._offspring_size:
             p1, p2 = self._select_parents()
 
-            split = randint(1, self._gene_length - 1)
+            split = self._random.python.randint(1, self._gene_length - 1)
             offspring_1 = np.concatenate((p1.genes[:split], p2.genes[split:]))
             offspring_2 = np.concatenate((p2.genes[:split], p1.genes[split:]))
 
@@ -560,8 +654,8 @@ class Population:
         while len(self.offspring) < self._offspring_size:
             p1, p2 = self._select_parents()
 
-            split_1 = randint(1, self._gene_length - 2)
-            split_2 = randint(split_1 + 1, self._gene_length - 1)
+            split_1 = self._random.python.randint(1, self._gene_length - 2)
+            split_2 = self._random.python.randint(split_1 + 1, self._gene_length - 1)
 
             offspring_1 = np.concatenate(
                 (p1.genes[:split_1], p2.genes[split_1:split_2], p1.genes[split_2:])
@@ -585,7 +679,7 @@ class Population:
         while len(self.offspring) < self._offspring_size:
             p1, p2 = self._select_parents()
 
-            random_indices = np.random.choice([0, 1], size=self._gene_length)
+            random_indices = self._random.numpy.choice([0, 1], size=self._gene_length)
             offspring_1 = np.where(random_indices, p1.genes, p2.genes)
             random_indices = 1 - random_indices
             offspring_2 = np.where(random_indices, p1.genes, p2.genes)
@@ -633,8 +727,8 @@ class Population:
             max_c = np.maximum(p1.genes, p2.genes)
             min_c = np.minimum(p1.genes, p2.genes)
 
-            offspring_1 = np.random.uniform(min_c, max_c)
-            offspring_2 = np.random.uniform(min_c, max_c)
+            offspring_1 = self._random.numpy.uniform(min_c, max_c)
+            offspring_2 = self._random.numpy.uniform(min_c, max_c)
 
             self._add_offspring(offspring_1, p1, p2)
             self._add_offspring(offspring_2, p1, p2)
@@ -659,7 +753,7 @@ class Population:
             min_c = np.minimum(p1.genes, p2.genes)
             interval = max_c - min_c
 
-            offspring_1 = np.random.uniform(
+            offspring_1 = self._random.numpy.uniform(
                 min_c - interval * self._blend_expansion,
                 max_c + interval * self._blend_expansion,
             )
@@ -712,11 +806,11 @@ class Population:
 
             # Random vector based in the basis of the distance between the third parent and the primary search space
             # then we substract the component of the primary search
-            t = np.random.normal(0, distance * sigma_eta, self._gene_length)
+            t = self._random.numpy.normal(0, distance * sigma_eta, self._gene_length)
             t = t - np.dot(t, dist_p1p2_unit) * dist_p1p2_unit
 
             # and we add the parallel component
-            t = t + np.random.normal(0, sigma_xi) * dist_p1p2
+            t = t + self._random.numpy.normal(0, sigma_xi) * dist_p1p2
 
             # We create two children
             offspring_1 = mean_p1p2 + t
@@ -773,7 +867,7 @@ class Population:
         mutation rate, which can be static, gene-based, or population-based.
         """
         for ind in self.offspring:
-            ind.mutate(mutation_prob=self._mutation_rate)
+            ind.mutate(mutation_prob=self._mutation_rate, random_source=self._random)
 
     def _adaptative_mutation(self):
         """
@@ -854,7 +948,7 @@ class Population:
         """
         self.population = np.concatenate((self.population, self.offspring))
 
-        self.population = np.random.choice(
+        self.population = self._random.numpy.choice(
             self.population, size=self.population_size, replace=False
         )
 
@@ -899,7 +993,7 @@ class Population:
         ]
         self._replacement_probs = self._fitness_proportional_probs(self.population)
 
-        self.population = np.random.choice(
+        self.population = self._random.numpy.choice(
             self.population,
             size=self.population_size,
             replace=False,

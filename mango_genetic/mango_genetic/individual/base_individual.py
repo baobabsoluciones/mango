@@ -1,8 +1,9 @@
-from random import uniform, randint
+from typing import Optional
 
 import numpy as np
 
 from mango_genetic.config import GeneticBaseConfig
+from mango_genetic.shared.random_source import RandomSource
 
 
 class Individual:
@@ -195,7 +196,10 @@ class Individual:
 
     @classmethod
     def create_random_individual(
-        cls, idx: int, config: GeneticBaseConfig
+        cls,
+        idx: int,
+        config: GeneticBaseConfig,
+        random_source: Optional[RandomSource] = None,
     ) -> "Individual":
         """
         Create a new individual with randomly generated genes.
@@ -207,6 +211,8 @@ class Individual:
         :type idx: int
         :param config: Configuration object containing genetic algorithm parameters
         :type config: GeneticBaseConfig
+        :param random_source: Random generators, the global ones by default
+        :type random_source: RandomSource, optional
         :return: New individual with random genes
         :rtype: Individual
 
@@ -216,10 +222,10 @@ class Individual:
         """
         ind = cls(idx=idx, config=config)
 
-        ind.create_random_genes()
+        ind.create_random_genes(random_source)
         return ind
 
-    def create_random_genes(self):
+    def create_random_genes(self, random_source: Optional[RandomSource] = None):
         """
         Generate random genes for the individual based on the encoding type.
 
@@ -231,21 +237,29 @@ class Individual:
         - 'real': Continuous values between min_bound and max_bound
         - 'binary': Binary values (0 or 1)
         - 'integer': Integer values between min_bound and max_bound (inclusive)
+
+        :param random_source: Random generators, the global ones by default
+        :type random_source: RandomSource, optional
         """
+        generator = (random_source or RandomSource()).numpy
         if self.encoding == "real":
-            self.genes = np.random.uniform(
+            self.genes = generator.uniform(
                 self.min_bound, self.max_bound, self.gene_length
             )
 
         elif self.encoding == "binary":
-            self.genes = np.random.randint(0, 2, self.gene_length)
+            self.genes = generator.randint(0, 2, self.gene_length)
 
         elif self.encoding == "integer":
-            self.genes = np.random.randint(
+            self.genes = generator.randint(
                 self.min_bound, self.max_bound + 1, self.gene_length
             )
 
-    def mutate(self, mutation_prob: float = None):
+    def mutate(
+        self,
+        mutation_prob: float = None,
+        random_source: Optional[RandomSource] = None,
+    ):
         """
         Mutate the individual's genes based on the encoding type.
 
@@ -256,6 +270,8 @@ class Individual:
 
         :param mutation_prob: Probability of mutation (0.0 to 1.0)
         :type mutation_prob: float
+        :param random_source: Random generators, the global ones by default
+        :type random_source: RandomSource, optional
 
         Raises:
             NotImplementedError: If encoding type is not supported
@@ -263,50 +279,53 @@ class Individual:
         Example:
             >>> individual.mutate(mutation_prob=0.1)  # 10% chance of mutation
         """
+        generator = (random_source or RandomSource()).python
         for _ in range(self.gene_length):
-            if uniform(0, 1) > mutation_prob:
+            if generator.uniform(0, 1) > mutation_prob:
                 break
             if self.encoding == "real":
-                self._mutate_real()
+                self._mutate_real(generator)
             elif self.encoding == "binary":
-                self._mutate_binary()
+                self._mutate_binary(generator)
             elif self.encoding == "integer":
-                self._mutate_integer()
+                self._mutate_integer(generator)
             else:
                 raise NotImplementedError(
                     f"Mutation is not implemented for encoding {self.encoding}"
                 )
             self._hash = self.__hash__()
 
-    def _mutate_binary(self):
+    def _mutate_binary(self, generator):
         """
         Mutate a binary-encoded gene by flipping its value.
 
         Performs a simple bit flip mutation on a randomly selected gene position.
         Changes 0 to 1 or 1 to 0.
         """
-        gene_position = randint(0, self.gene_length - 1)
+        gene_position = generator.randint(0, self.gene_length - 1)
         self.genes[gene_position] = 1 - self.genes[gene_position]
 
-    def _mutate_integer(self):
+    def _mutate_integer(self, generator):
         """
         Mutate an integer-encoded gene with a random value.
 
         Replaces a randomly selected gene with a new random integer value
         between the minimum and maximum bounds (inclusive).
         """
-        gene_position = randint(0, self.gene_length - 1)
-        self.genes[gene_position] = randint(int(self.min_bound), int(self.max_bound))
+        gene_position = generator.randint(0, self.gene_length - 1)
+        self.genes[gene_position] = generator.randint(
+            int(self.min_bound), int(self.max_bound)
+        )
 
-    def _mutate_real(self):
+    def _mutate_real(self, generator):
         """
         Mutate a real-encoded gene with a random value.
 
         Replaces a randomly selected gene with a new random real value
         between the minimum and maximum bounds.
         """
-        gene_position = randint(0, self.gene_length - 1)
-        self.genes[gene_position] = uniform(self.min_bound, self.max_bound)
+        gene_position = generator.randint(0, self.gene_length - 1)
+        self.genes[gene_position] = generator.uniform(self.min_bound, self.max_bound)
 
     def dominates(self, other):
         """

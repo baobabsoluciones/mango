@@ -1,3 +1,5 @@
+from configparser import ConfigParser
+
 from mango.config import BaseConfig, ConfigParameter
 
 from mango_genetic.const import (
@@ -50,6 +52,9 @@ class GeneticBaseConfig(BaseConfig):
                 min_value=0,
                 max_value=1,
             ),
+            ConfigParameter("seed", int, -1, required=False),
+            ConfigParameter("time_limit", float, 0.0, required=False, min_value=0),
+            ConfigParameter("max_stagnation", int, 0, required=False, min_value=0),
         ],
         "individual": [
             ConfigParameter("encoding", str, validate=INDIVIDUAL_ENCODINGS),
@@ -69,7 +74,7 @@ class GeneticBaseConfig(BaseConfig):
             ),
         ],
         "crossover": [
-            ConfigParameter("offspring_size", int, 100, required=False),
+            ConfigParameter("offspring_size", int, 100, required=False, min_value=1),
             ConfigParameter("blend_expansion", float, 0.1),
         ],
         "mutation": [
@@ -88,6 +93,27 @@ class GeneticBaseConfig(BaseConfig):
         :type filename: str
 
         Raises:
-            ConfigurationError: If the configuration file is invalid or missing required parameters
+            ValueError: If a parameter without a default value, or an optional
+                parameter that is present in the file, has an invalid value
         """
         super().__init__(filename, self.__params)
+        self._check_optional_params()
+
+    def _check_optional_params(self):
+        """
+        Check that the optional parameters present in the file are valid.
+
+        The base class ignores optional parameters with an invalid value, so a
+        mistake in one of them would go unnoticed.
+
+        :raises ValueError: If any of the values is not valid
+        """
+        parser = ConfigParser()
+        parser.optionxform = lambda option: option
+        with open(self.file_name) as file:
+            parser.read_file(file)
+
+        for section, params in self.__params.items():
+            for param in params:
+                if not param.required and parser.has_option(section, param.name):
+                    param.parse(section, parser)

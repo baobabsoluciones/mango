@@ -6,6 +6,13 @@ and this project adheres to `Semantic Versioning <https://semver.org/spec/v2.0.0
 [Unreleased]
 ------------
 
+Added
+-----
+- ``seed`` parameter to reproduce the results without using the global random generators
+- ``time_limit`` and ``max_stagnation`` stop conditions
+- ``stop_reason`` attribute with the condition that stopped the algorithm
+- ``initial_solutions`` argument in ``Population`` to start from known solutions
+
 Fixed
 -----
 - ``elitist`` replacement kept the wrong individuals when maximizing
@@ -23,6 +30,8 @@ Fixed
 
 Changed
 -------
+- ``run`` and ``continue_running`` no longer raise ``GeneticDiversity`` when the population converges: they finish and set ``stop_reason`` to ``diversity``
+- Optional parameters with an invalid value now raise a ``ValueError`` instead of being ignored
 - ``offspring_size`` is now respected (it was ignored). If it is not set it is still equal to ``population_size``. With ``only-offspring`` replacement it can not be smaller than ``population_size``
 - An individual receives at most ``gene_length`` mutations per generation
 - The ``categorical`` encoding, which was never implemented, is now rejected when the configuration is loaded

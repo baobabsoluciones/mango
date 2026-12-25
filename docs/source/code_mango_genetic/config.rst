@@ -20,6 +20,9 @@ In this section we have the main controls of the genetic algorithm:
 - **replacement**: The replacement method that will be used in the GA. It can be any of the following values: `random`, `only-offspring`, `elitist` or `elitist-stochastic`.
 - **mutation_control**: The mutation control method that will be used in the GA. It can be `static`, `gene-based`, `population-based` or `adaptative`.
 - **mutation_base_rate**: The base mutation rate that will be used in the GA. It can be any float number between 0 and 1 and it defaults to 0.1.
+- **seed**: The seed for the random numbers. It has to be an integer value. With a seed the results can be reproduced, and they do not depend on other code that uses random numbers. If it is not set, or it is negative, the global generators of `random` and `numpy.random` are used.
+- **time_limit**: The maximum time in seconds of each run. It has to be a float value. If it is not set, or it is 0, there is no limit.
+- **max_stagnation**: The number of generations in a row without improving the best solution after which the GA stops. It has to be an integer value. If it is not set, or it is 0, this condition is not used.
 
 An example of the `.yml` file can be seen following:
 
@@ -30,10 +33,13 @@ An example of the `.yml` file can be seen following:
     max_generations = 100
     optimization_objective = max
     selection = tournament
-    crossover = one_split
-    replacement = elitism
+    crossover = one-split
+    replacement = elitist
     mutation_control = adaptative
     mutation_base_rate = 0.1
+    seed = 42
+    time_limit = 60
+    max_stagnation = 50
 
 
 Individual section
@@ -80,8 +86,8 @@ Crossover section
 
 The section for the crossover has the following parameters:
 
-- **offspring_size**: The size of the offspring that will be used in the GA. It has to be an integer value and it defaults to 100.
-- **blend_expansion**: The blend expansion that will be used in the GA. It has to be a float value and defaults to 0.5.
+- **offspring_size**: The size of the offspring that will be used in the GA. It has to be an integer value and it defaults to the population size.
+- **blend_expansion**: The blend expansion that will be used in the GA. It has to be a float value and defaults to 0.1.
 
 An example of the `.yml` file can be seen following:
 
