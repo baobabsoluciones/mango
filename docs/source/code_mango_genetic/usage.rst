@@ -125,7 +125,7 @@ The parameter ``on_generation`` is a function that is called after each generati
 The function runs in the main process, so if it is slow the algorithm is slower. The method ``cancel`` can also be called from another thread. In both cases ``stop_reason`` is ``cancelled``, and the best solution found is available as usual.
 
 More information about each solution
-===================================
+====================================
 
 Sometimes calculating the fitness gives other useful values, such as the parts of a cost. To keep them, return an ``Evaluation`` instead of only the fitness. The values are in the attribute ``data`` of each individual:
 
