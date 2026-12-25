@@ -5,6 +5,7 @@ from typing import Iterable, Optional, Union
 
 import numpy as np
 from mango_genetic.config import GeneticBaseConfig
+from mango_genetic.const import PERMUTATION_CROSSOVER_METHODS
 from mango_genetic.individual import Individual
 from mango_genetic.problem import Problem
 from mango_genetic.shared.evaluation import FitnessEvaluator
@@ -111,6 +112,15 @@ class Population:
                 f"Encoding {self._encoding} not supported for crossover type {self._crossover_type}"
             )
 
+        if (self._encoding == "permutation") != (
+            self._crossover_type in PERMUTATION_CROSSOVER_METHODS
+        ):
+            raise ConfigurationError(
+                f"Encoding {self._encoding} not supported for crossover type "
+                f"{self._crossover_type}. The encoding permutation has to be used with "
+                f"one of these crossover types: {PERMUTATION_CROSSOVER_METHODS}"
+            )
+
         if (
             self._selection_type == "tournament"
             and not 1 <= self._tournament_size <= self.population_size
@@ -120,7 +130,9 @@ class Population:
                 f"population_size ({self.population_size})"
             )
 
-        min_gene_length = {"one-split": 2, "two-split": 3}.get(self._crossover_type, 1)
+        min_gene_length = {"one-split": 2, "two-split": 3, "ox": 2, "pmx": 2}.get(
+            self._crossover_type, 1
+        )
         if self._gene_length < min_gene_length:
             raise ConfigurationError(
                 f"Crossover type {self._crossover_type} needs at least {min_gene_length} "
@@ -303,8 +315,9 @@ class Population:
         :return: Genes of each solution as arrays with the type of the encoding
         :rtype: list
         :raises ValueError: If there are more solutions than population_size, or any
-            of them has a wrong length, values out of bounds or decimals in an
-            encoding that does not allow them
+            of them has a wrong length, values out of bounds, decimals in an
+            encoding that does not allow them, or is not a permutation when the
+            encoding is permutation
         """
         solutions = [np.array(genes, dtype=float) for genes in solutions]
         if len(solutions) > self.population_size:
@@ -321,6 +334,13 @@ class Population:
                     f"Initial solution {i} has shape {genes.shape}, but it should "
                     f"have {self._gene_length} genes"
                 )
+            if self._encoding == "permutation":
+                if not np.array_equal(np.sort(genes), np.arange(self._gene_length)):
+                    raise ValueError(
+                        f"Initial solution {i} is not a permutation of the values "
+                        f"from 0 to {self._gene_length - 1}"
+                    )
+                continue
             if not np.all((genes >= min_value) & (genes <= max_value)):
                 raise ValueError(
                     f"Initial solution {i} has genes out of the bounds "
@@ -386,6 +406,8 @@ class Population:
         - Flat: Random values within parent range (real encoding only)
         - Blend: Extended range crossover (real encoding only)
         - Gaussian: Gaussian distribution crossover (real encoding only)
+        - OX: Order crossover (permutation encoding only)
+        - PMX: Partially mapped crossover (permutation encoding only)
         - Morphology: Morphological crossover (not implemented)
         """
         self.offspring = list(self.offspring)
@@ -404,6 +426,10 @@ class Population:
             self._blend_crossover()
         elif self._crossover_type == "gaussian":
             self._gaussian_crossover()
+        elif self._crossover_type == "ox":
+            self._ox_crossover()
+        elif self._crossover_type == "pmx":
+            self._pmx_crossover()
         elif self._crossover_type == "morphology":
             self._morphology_crossover()
         else:
@@ -891,6 +917,109 @@ class Population:
             # And we add them to the population
             self._add_offspring(offspring_1, p1, p2)
             self._add_offspring(offspring_2, p1, p2)
+
+    def _ox_crossover(self):
+        """
+        Perform order crossover (OX) as proposed by Davis (1985).
+
+        Creates two offspring. Each one keeps a random segment of one parent, in the
+        same positions. The rest of the genes are placed after the segment in the
+        order in which they appear in the other parent, so it mostly preserves which
+        genes are next to each other.
+
+        Note: This method is only applicable for permutation encoding.
+        """
+        while len(self.offspring) < self._offspring_size:
+            p1, p2 = self._select_parents()
+            start, end = self._draw_segment()
+
+            self._add_offspring(self._ox_child(p1.genes, p2.genes, start, end), p1, p2)
+            self._add_offspring(self._ox_child(p2.genes, p1.genes, start, end), p1, p2)
+
+    def _pmx_crossover(self):
+        """
+        Perform partially mapped crossover (PMX) by Goldberg and Lingle (1985).
+
+        Creates two offspring. Each one keeps a random segment of one parent, in the
+        same positions. The rest of the positions take the gene of the other parent
+        and, if it is already in the segment, the one that the segment replaced. It
+        mostly preserves the position of the genes.
+
+        Note: This method is only applicable for permutation encoding.
+        """
+        while len(self.offspring) < self._offspring_size:
+            p1, p2 = self._select_parents()
+            start, end = self._draw_segment()
+
+            self._add_offspring(self._pmx_child(p1.genes, p2.genes, start, end), p1, p2)
+            self._add_offspring(self._pmx_child(p2.genes, p1.genes, start, end), p1, p2)
+
+    def _draw_segment(self) -> tuple:
+        """
+        Draw a random segment of genes.
+
+        :return: First position of the segment and the one after the last
+        :rtype: tuple
+        """
+        return tuple(
+            sorted(self._random.python.sample(range(self._gene_length + 1), 2))
+        )
+
+    @staticmethod
+    def _ox_child(keeper: np.ndarray, other: np.ndarray, start: int, end: int):
+        """
+        Create one child with the order crossover.
+
+        :param keeper: Genes of the parent that gives the segment
+        :type keeper: numpy.ndarray
+        :param other: Genes of the parent that gives the order of the rest
+        :type other: numpy.ndarray
+        :param start: First position of the segment
+        :type start: int
+        :param end: Position after the last one of the segment
+        :type end: int
+        :return: Genes of the child
+        :rtype: numpy.ndarray
+        """
+        in_segment = np.zeros(len(keeper), dtype=bool)
+        in_segment[keeper[start:end]] = True
+        candidates = np.concatenate((other[end:], other[:end]))
+        rest = candidates[~in_segment[candidates]]
+        after_segment = len(keeper) - end
+        return np.concatenate(
+            (rest[after_segment:], keeper[start:end], rest[:after_segment])
+        )
+
+    @staticmethod
+    def _pmx_child(keeper: np.ndarray, other: np.ndarray, start: int, end: int):
+        """
+        Create one child with the partially mapped crossover.
+
+        :param keeper: Genes of the parent that gives the segment
+        :type keeper: numpy.ndarray
+        :param other: Genes of the parent that gives the rest of the positions
+        :type other: numpy.ndarray
+        :param start: First position of the segment
+        :type start: int
+        :param end: Position after the last one of the segment
+        :type end: int
+        :return: Genes of the child
+        :rtype: numpy.ndarray
+        """
+        replaced_by = np.arange(len(keeper))
+        replaced_by[keeper[start:end]] = other[start:end]
+        in_segment = np.zeros(len(keeper), dtype=bool)
+        in_segment[keeper[start:end]] = True
+
+        child = other.copy()
+        child[start:end] = keeper[start:end]
+        outside = np.ones(len(keeper), dtype=bool)
+        outside[start:end] = False
+        repeated = outside & in_segment[child]
+        while repeated.any():
+            child[repeated] = replaced_by[child[repeated]]
+            repeated = outside & in_segment[child]
+        return child
 
     def _morphology_crossover(self):
         """

@@ -237,6 +237,7 @@ class Individual:
         - 'real': Continuous values between min_bound and max_bound
         - 'binary': Binary values (0 or 1)
         - 'integer': Integer values between min_bound and max_bound (inclusive)
+        - 'permutation': The values from 0 to gene_length - 1 in random order
 
         :param random_source: Random generators, the global ones by default
         :type random_source: RandomSource, optional
@@ -254,6 +255,9 @@ class Individual:
             self.genes = generator.randint(
                 self.min_bound, self.max_bound + 1, self.gene_length
             )
+
+        elif self.encoding == "permutation":
+            self.genes = generator.permutation(self.gene_length)
 
     def mutate(
         self,
@@ -289,6 +293,8 @@ class Individual:
                 self._mutate_binary(generator)
             elif self.encoding == "integer":
                 self._mutate_integer(generator)
+            elif self.encoding == "permutation":
+                self._mutate_permutation(generator)
             else:
                 raise NotImplementedError(
                     f"Mutation is not implemented for encoding {self.encoding}"
@@ -316,6 +322,29 @@ class Individual:
         self.genes[gene_position] = generator.randint(
             int(self.min_bound), int(self.max_bound)
         )
+
+    def _mutate_permutation(self, generator):
+        """
+        Mutate a permutation by changing the order of its genes.
+
+        Two different positions are selected at random. Then, depending on the
+        parameter permutation_mutation:
+
+        - 'swap': The genes in both positions are exchanged
+        - 'insertion': The gene in one position is moved to the other
+        - 'inversion': The order of the genes between both positions is reversed
+        """
+        method = self.config("permutation_mutation", "inversion")
+        origin, target = generator.sample(range(self.gene_length), 2)
+        first, last = min(origin, target), max(origin, target)
+
+        if method == "swap":
+            self.genes[[first, last]] = self.genes[[last, first]]
+        elif method == "insertion":
+            shift = -1 if origin < target else 1
+            self.genes[first : last + 1] = np.roll(self.genes[first : last + 1], shift)
+        else:
+            self.genes[first : last + 1] = self.genes[first : last + 1][::-1].copy()
 
     def _mutate_real(self, generator):
         """
