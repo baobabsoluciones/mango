@@ -40,7 +40,14 @@ def sphere(genes):
 
 
 OPTIONAL_PARAMETERS = {
-    "main": ["seed", "time_limit", "max_stagnation", "workers", "avoid_duplicates"],
+    "main": [
+        "seed",
+        "time_limit",
+        "max_stagnation",
+        "workers",
+        "avoid_duplicates",
+        "log_interval",
+    ],
     "crossover": ["offspring_size", "sbx_eta"],
     "mutation": ["permutation_mutation", "real_mutation", "polynomial_eta"],
     "local_search": ["local_search_size", "local_search_interval"],

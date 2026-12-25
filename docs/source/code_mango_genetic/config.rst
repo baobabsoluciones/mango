@@ -24,6 +24,7 @@ In this section we have the main controls of the genetic algorithm:
 - **time_limit**: The maximum time in seconds of each run. It has to be a float value. If it is not set, or it is 0, there is no limit.
 - **max_stagnation**: The number of generations in a row without improving the best solution after which the GA stops. It has to be an integer value. If it is not set, or it is 0, this condition is not used.
 - **avoid_duplicates**: If it is `true`, the offspring with the same genes as another individual are discarded before the replacement. It defaults to `false`, and it can not be used with the replacement `only-offspring`. See :doc:`replacement` for more information.
+- **log_interval**: The number of generations between two log messages with the state of the population. It has to be an integer value. If it is not set, or it is 0, only the start and the end are logged. See :doc:`usage` for more information.
 - **workers**: The number of processes used to calculate the fitness. It has to be an integer value and it defaults to 1, which means that everything runs in the current process. See :doc:`usage` for more information.
 
 An example of the `.yml` file can be seen following:

@@ -35,6 +35,9 @@ Features
 **Constraints**
 - Constraints separated from the fitness, without penalties to adjust
 
+**History and Logging**
+- Fitness, diversity and time of each generation
+
 **Replacement Strategies**
 - Different replacement methods including elitist, stochastic elitist, random, and offspring-only
 
