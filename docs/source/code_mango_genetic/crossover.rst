@@ -255,6 +255,107 @@ It mostly preserves the position of the genes, so it is usually a good choice wh
 
 This crossover process is implemented in the method: :meth:`pmx_crossover<mango_genetic.population.Population._pmx_crossover>`.
 
+.. _uobx-label:
+
+Uniform order-based crossover (UOBX)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+It was proposed by Syswerda :cite:p:`syswerda1991schedule`. Each child keeps the genes of one parent in random positions, each of them with a probability of 0.5. The rest of the positions are filled with the missing genes, in the order in which they appear in the other parent. For example, if the marked positions are kept:
+
+.. code-block:: text
+
+    parent 1:  1 2 3 4 5 6 7 8 9
+    kept:      *     * *     *
+    parent 2:  9 3 7 8 2 6 5 1 4
+    child 1:   1 9 3 4 5 7 2 8 6
+
+It mostly preserves which genes go before others, so it is usually a good choice for sequences.
+
+.. warning::
+    This crossover can only be used with permutation encoding.
+
+This crossover process is implemented in the method: :meth:`uobx_crossover<mango_genetic.population.Population._uobx_crossover>`.
+
+.. _edge-recombination-label:
+
+Edge recombination
+~~~~~~~~~~~~~~~~~~
+
+It was proposed by Whitley et al. :cite:p:`whitley1989scheduling`. Each child starts with the first gene of one parent. The next gene is always a neighbour of the last one in any of the parents, choosing the one with fewer neighbours left. If there are not any left, it is chosen at random. The first and the last genes of a parent are also neighbours.
+
+Almost all the neighbours of the children come from their parents, so it is designed for routes. Creating a child takes around 0.1 ms with 60 genes and 1 ms with 500, much more than with the other crossovers for permutations. It only matters if the fitness is very fast to calculate.
+
+.. warning::
+    This crossover can only be used with permutation encoding.
+
+This crossover process is implemented in the method: :meth:`edge_recombination_crossover<mango_genetic.population.Population._edge_recombination_crossover>`.
+
+.. _permutation-operators-label:
+
+Choosing the operators of a permutation
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The best operators depend on what matters in the permutation :cite:p:`cicirello2023survey`, and a wrong choice can be much worse:
+
+.. list-table::
+    :header-rows: 1
+
+    * - Problem
+      - What matters
+      - Crossover
+      - Mutation
+    * - Routes
+      - Which genes are next to each other
+      - ``ox`` or ``edge-recombination``
+      - ``inversion``
+    * - Sequences, such as jobs in a machine
+      - Which genes go before others
+      - ``uobx`` or ``pmx``
+      - ``insertion``
+    * - Assignments, such as people to tasks
+      - The position of each gene
+      - ``pmx``
+      - ``swap``
+
+The ``inversion`` mutation changes only two neighbours if the direction does not matter. If it does, as with one-way streets, ``insertion`` can be better.
+
+If it is not clear, use the ``auto`` crossover and the ``auto`` mutation:
+
+.. code-block:: python
+
+    config = GeneticConfig(
+        objective="min",
+        encoding=Permutation(length=50),
+        crossover="auto",
+        mutation=AutoMutation(rate=0.3),
+    )
+
+They use all the operators, more often the ones whose children improve their parents the most in the last generations. The probability of each one is in the :attr:`history`, as ``crossover_shares`` and ``mutation_shares``, so they are also useful to find out which ones work in a problem. The parameter ``operators`` limits the ones that can be used. Only one of the two can be automatic, and they can not be used with several objectives.
+
+These are the results in small problems with random data, compared with ``ox`` and ``inversion``. They are the median difference of cost with 20 seeds, and lower is better:
+
+.. list-table::
+    :header-rows: 1
+
+    * - Operators
+      - Route
+      - Sequence with delays
+      - Assignment
+    * - ``pmx`` and ``swap``
+      - +37.9%
+      - -5.6%
+      - -8.8%
+    * - ``pmx`` and ``insertion``
+      - +32.3%
+      - -6.9%
+      - -3.4%
+    * - ``auto`` and ``auto``
+      - -5.4%
+      - -7.1%
+      - -7.8%
+
+The automatic choice does not always beat the best operators, but it avoids the bad ones without knowing the problem.
+
 Custom crossover
 ~~~~~~~~~~~~~~~~
 

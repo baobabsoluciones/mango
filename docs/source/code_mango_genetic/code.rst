@@ -46,4 +46,4 @@ Operators
 =========
 
 .. automodule:: mango_genetic.config.operators
-    :members: RandomSelection, Elitism, Rank, Order, Roulette, Tournament, OneSplit, TwoSplit, Mask, Linear, Flat, Blend, Gaussian, SBX, OX, PMX, CustomCrossover, Uniform, Polynomial, Flip, Swap, Insertion, Inversion, CustomMutation, LocalSearch, Backup
+    :members: RandomSelection, Elitism, Rank, Order, Roulette, Tournament, OneSplit, TwoSplit, Mask, Linear, Flat, Blend, Gaussian, SBX, OX, PMX, UOBX, EdgeRecombination, AutoCrossover, CustomCrossover, Uniform, Polynomial, Flip, Swap, Insertion, Inversion, AutoMutation, CustomMutation, LocalSearch, Backup

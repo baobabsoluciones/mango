@@ -14,6 +14,7 @@ from mango_genetic.shared.backup import read_backup, write_backup
 from mango_genetic.shared.cache import KEY_SIZE, FitnessCache
 from mango_genetic.shared.evaluation import FitnessEvaluator
 from mango_genetic.shared.exceptions import GeneticDiversity
+from mango_genetic.shared.operator_chooser import OperatorChooser
 from mango_genetic.shared.pareto import get_crowding_distance, get_fronts
 from mango_genetic.shared.random_source import RandomSource
 
@@ -60,6 +61,9 @@ class Population:
     if there are not any. With several objectives they are tuples with one value for each
     objective, the best one is the best in the population, and there is also front_size,
     with the number of different solutions in the Pareto front.
+
+    With the crossover or the mutation ``auto`` there is also crossover_shares or
+    mutation_shares, with the probability of choosing each operator.
     """
 
     def __init__(
@@ -108,6 +112,14 @@ class Population:
         self._mutation = config.mutation
         self._mutation_rate = self._get_mutation_rate()
         self._coefficient_variation = None
+        self._choosers = {
+            name: OperatorChooser(operator.operators)
+            for name, operator in [
+                ("crossover", self._crossover),
+                ("mutation", self._mutation),
+            ]
+            if operator.type == "auto"
+        }
         self._local_search = config.local_search
         self._replacement_type = config.replacement
         self._avoid_duplicates = config.avoid_duplicates
@@ -322,6 +334,7 @@ class Population:
             self.mutate()
             self._repair(self.offspring)
             self.update_population()
+            self._learn_operators()
             evaluated = self._get_evaluated(self.offspring)
             is_interrupted = len(evaluated) < len(self.offspring)
             self.offspring = evaluated
@@ -519,6 +532,9 @@ class Population:
             "coefficient_variation": None if variation is None else float(variation),
             "random": self._random.get_state(),
             "parents": [ind.parents_idx for ind in individuals],
+            "operators": {
+                name: chooser.get_state() for name, chooser in self._choosers.items()
+            },
             "history": self.history,
             "data": self._compact([ind.data for ind in individuals]),
             "cache_data": self._compact([data for _, (_, _, data) in cached]),
@@ -653,6 +669,8 @@ class Population:
         if self._mutation.adapt_every is not None:
             self._mutation_rate = state["mutation_rate"]
         self._random.set_state(state["random"])
+        for name, chooser in self._choosers.items():
+            chooser.set_state(state["operators"].get(name))
         cached = zip(
             arrays["cache_keys"],
             arrays["cache_fitness"],
@@ -703,6 +721,8 @@ class Population:
         }
         if self._is_multiobjective:
             record["front_size"] = len(self.pareto_front)
+        for name, chooser in self._choosers.items():
+            record[f"{name}_shares"] = chooser.shares
         self.history.append(record)
 
         log_interval = self.config.log_interval
@@ -917,6 +937,9 @@ class Population:
         - SBX: Simulated binary crossover (real encoding only)
         - OX: Order crossover (permutation encoding only)
         - PMX: Partially mapped crossover (permutation encoding only)
+        - UOBX: Uniform order-based crossover (permutation encoding only)
+        - Edge recombination: Keep the neighbours (permutation encoding only)
+        - Auto: The previous four, choosing the best ones (permutation encoding only)
 
         If the crossover of the configuration is a function, it is used instead.
         """
@@ -944,6 +967,12 @@ class Population:
             self._ox_crossover()
         elif self._crossover.type == "pmx":
             self._pmx_crossover()
+        elif self._crossover.type == "uobx":
+            self._uobx_crossover()
+        elif self._crossover.type == "edge-recombination":
+            self._edge_recombination_crossover()
+        elif self._crossover.type == "auto":
+            self._auto_crossover()
         else:
             raise NotImplementedError("Crossover method not implemented")
 
@@ -1512,11 +1541,7 @@ class Population:
         Note: This method is only applicable for permutation encoding.
         """
         while len(self.offspring) < self._offspring_size:
-            p1, p2 = self._select_parents()
-            start, end = self._draw_segment()
-
-            self._add_offspring(self._ox_child(p1.genes, p2.genes, start, end), p1, p2)
-            self._add_offspring(self._ox_child(p2.genes, p1.genes, start, end), p1, p2)
+            self._cross_permutations("ox")
 
     def _pmx_crossover(self):
         """
@@ -1530,11 +1555,74 @@ class Population:
         Note: This method is only applicable for permutation encoding.
         """
         while len(self.offspring) < self._offspring_size:
-            p1, p2 = self._select_parents()
-            start, end = self._draw_segment()
+            self._cross_permutations("pmx")
 
-            self._add_offspring(self._pmx_child(p1.genes, p2.genes, start, end), p1, p2)
-            self._add_offspring(self._pmx_child(p2.genes, p1.genes, start, end), p1, p2)
+    def _uobx_crossover(self):
+        """
+        Perform uniform order-based crossover (UOBX), as described by Syswerda (1991).
+
+        Creates two offspring. Each one keeps the genes of one parent in random
+        positions, each of them with a probability of 0.5. The rest of the positions are
+        filled with the missing genes, in the order in which they appear in the other
+        parent, so it mostly preserves which genes go before others.
+
+        Note: This method is only applicable for permutation encoding.
+        """
+        while len(self.offspring) < self._offspring_size:
+            self._cross_permutations("uobx")
+
+    def _edge_recombination_crossover(self):
+        """
+        Perform edge recombination by Whitley et al. (1989).
+
+        Creates two offspring. Each one starts with the first gene of one parent. The
+        next gene is always a neighbour of the last one in any of the parents, if there
+        is any left, choosing the one with fewer neighbours left. The first and the last
+        genes are neighbours.
+
+        Note: This method is only applicable for permutation encoding.
+        """
+        while len(self.offspring) < self._offspring_size:
+            self._cross_permutations("edge-recombination")
+
+    def _auto_crossover(self):
+        """
+        Create the offspring with several crossovers for permutations.
+
+        The crossover of each couple of parents is chosen at random, more often the ones
+        that created better children in the previous generations.
+
+        Note: This method is only applicable for permutation encoding.
+        """
+        names = self._choosers["crossover"].choose(self._random, self._offspring_size)
+        for name in names:
+            if len(self.offspring) >= self._offspring_size:
+                break
+            self._cross_permutations(name)
+
+    def _cross_permutations(self, name: str):
+        """
+        Select two parents and add two children created with a crossover.
+
+        :param name: Name of the crossover for permutations
+        :type name: str
+        """
+        p1, p2 = self._select_parents()
+        if name == "uobx":
+            args = (self._random.numpy.random_sample(self._gene_length) < 0.5,)
+            create_child = self._uobx_child
+        elif name == "edge-recombination":
+            args = (self._random.python,)
+            create_child = self._edge_recombination_child
+        else:
+            args = self._draw_segment()
+            create_child = self._ox_child if name == "ox" else self._pmx_child
+
+        first_new = len(self.offspring)
+        self._add_offspring(create_child(p1.genes, p2.genes, *args), p1, p2)
+        self._add_offspring(create_child(p2.genes, p1.genes, *args), p1, p2)
+        for ind in self.offspring[first_new:]:
+            ind.crossover_type = name
 
     def _draw_segment(self) -> tuple:
         """
@@ -1602,6 +1690,67 @@ class Population:
             child[repeated] = replaced_by[child[repeated]]
             repeated = outside & in_segment[child]
         return child
+
+    @staticmethod
+    def _uobx_child(keeper: np.ndarray, other: np.ndarray, is_kept: np.ndarray):
+        """
+        Create one child with the uniform order-based crossover.
+
+        :param keeper: Genes of the parent that gives the kept positions
+        :type keeper: numpy.ndarray
+        :param other: Genes of the parent that gives the order of the rest
+        :type other: numpy.ndarray
+        :param is_kept: If each position is kept
+        :type is_kept: numpy.ndarray
+        :return: Genes of the child
+        :rtype: numpy.ndarray
+        """
+        is_missing = np.ones(len(keeper), dtype=bool)
+        is_missing[keeper[is_kept]] = False
+        child = keeper.copy()
+        child[~is_kept] = other[is_missing[other]]
+        return child
+
+    @staticmethod
+    def _edge_recombination_child(first: np.ndarray, second: np.ndarray, generator):
+        """
+        Create one child with the edge recombination crossover.
+
+        :param first: Genes of the parent that gives the first gene
+        :type first: numpy.ndarray
+        :param second: Genes of the other parent
+        :type second: numpy.ndarray
+        :param generator: Random generator of Python, to choose between equal options
+        :return: Genes of the child
+        :rtype: numpy.ndarray
+        """
+        size = len(first)
+        neighbours = [set() for _ in range(size)]
+        for parent in (first.tolist(), second.tolist()):
+            previous = parent[-1]
+            for gene in parent:
+                neighbours[previous].add(gene)
+                neighbours[gene].add(previous)
+                previous = gene
+
+        missing = set(range(size))
+        current = int(first[0])
+        child = [current]
+        missing.remove(current)
+        while missing:
+            options = neighbours[current]
+            for gene in options:
+                neighbours[gene].discard(current)
+            if options:
+                lowest = min(len(neighbours[gene]) for gene in options)
+                options = [g for g in options if len(neighbours[g]) == lowest]
+            else:
+                options = missing
+            options = sorted(options)
+            current = options[int(generator.random() * len(options))]
+            child.append(current)
+            missing.remove(current)
+        return np.array(child, dtype=first.dtype)
 
     def _function_crossover(self):
         """
@@ -1673,8 +1822,47 @@ class Population:
             self._function_mutation()
             return
 
+        if self._mutation.type == "auto":
+            self._auto_mutation()
+            return
+
         for ind in self.offspring:
             ind.mutate(mutation_prob=self._mutation_rate, random_source=self._random)
+
+    def _auto_mutation(self):
+        """
+        Mutate the offspring with several mutations for permutations.
+
+        The mutation of each child is chosen at random, more often the ones that created
+        better children in the previous generations.
+        """
+        names = self._choosers["mutation"].choose(self._random, len(self.offspring))
+        for ind, name in zip(self.offspring, names):
+            ind.mutation_type = name
+            if ind.mutate(self._mutation_rate, self._random) == 0:
+                ind.mutation_type = None
+
+    def _learn_operators(self):
+        """
+        Update the shares of the operators chosen automatically.
+
+        The improvement of a child is the difference between its fitness and the one of
+        its best parent.
+        """
+        offspring = self._get_evaluated(self.offspring)
+        if not self._choosers or len(offspring) == 0:
+            return
+
+        parents = [parent for ind in offspring for parent in ind.parents]
+        values = self._get_comparable_fitness(np.concatenate((offspring, parents)))
+        if self._optimization_objective == "max":
+            values = -values
+        size = len(offspring)
+        best_parents = values[size:].reshape(size, -1).min(axis=1)
+        improvements = np.maximum(best_parents - values[:size], 0)
+        for name, chooser in self._choosers.items():
+            used = [getattr(ind, f"{name}_type") for ind in offspring]
+            chooser.update(used, improvements)
 
     def _function_mutation(self):
         """

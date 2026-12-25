@@ -15,10 +15,14 @@ from mango_genetic.config.operators import (
     OX,
     PMX,
     SBX,
+    UOBX,
+    AutoCrossover,
+    AutoMutation,
     Backup,
     Blend,
     CustomCrossover,
     CustomMutation,
+    EdgeRecombination,
     Elitism,
     Flat,
     Flip,
@@ -94,13 +98,25 @@ AnyCrossover = Annotated[
         SBX,
         OX,
         PMX,
+        UOBX,
+        EdgeRecombination,
+        AutoCrossover,
         CustomCrossover,
     ],
     Field(discriminator="type"),
     _accept_shortcuts(CustomCrossover),
 ]
 AnyMutation = Annotated[
-    Union[Uniform, Polynomial, Flip, Swap, Insertion, Inversion, CustomMutation],
+    Union[
+        Uniform,
+        Polynomial,
+        Flip,
+        Swap,
+        Insertion,
+        Inversion,
+        AutoMutation,
+        CustomMutation,
+    ],
     Field(discriminator="type"),
     _accept_shortcuts(CustomMutation),
 ]
@@ -342,6 +358,11 @@ class GeneticConfig(BaseModel):
             )
         if self.mutation.adapt_every is not None:
             raise ValueError("adapt_every can not be used with several objectives")
+        for name in ("crossover", "mutation"):
+            if getattr(self, name).type == "auto":
+                raise ValueError(
+                    f"The {name} auto can not be used with several objectives"
+                )
         for name in ("max_stagnation", "target_fitness"):
             if getattr(self, name) is not None:
                 raise ValueError(

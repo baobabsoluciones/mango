@@ -31,6 +31,8 @@ class Individual:
         self.fitness = None
         self.violation = 0.0
         self.data = None
+        self.crossover_type = None
+        self.mutation_type = config.mutation.type if config else None
         self.idx = idx
         self.config = config
         self.parents_idx = None
@@ -304,7 +306,7 @@ class Individual:
         self,
         mutation_prob: float = None,
         random_source: Optional[RandomSource] = None,
-    ):
+    ) -> int:
         """
         Mutate the individual's genes based on the encoding type.
 
@@ -317,6 +319,8 @@ class Individual:
         :type mutation_prob: float
         :param random_source: Random generators, the global ones by default
         :type random_source: RandomSource, optional
+        :return: Number of mutations
+        :rtype: int
 
         Raises:
             NotImplementedError: If encoding type is not supported
@@ -325,9 +329,9 @@ class Individual:
             >>> individual.mutate(mutation_prob=0.1)  # 10% chance of mutation
         """
         generator = (random_source or RandomSource()).python
-        for _ in range(self.gene_length):
+        for number in range(self.gene_length):
             if generator.uniform(0, 1) > mutation_prob:
-                break
+                return number
             if self.encoding == "real":
                 self._mutate_real(generator)
             elif self.encoding == "binary":
@@ -341,6 +345,7 @@ class Individual:
                     f"Mutation is not implemented for encoding {self.encoding}"
                 )
             self._hash = self.__hash__()
+        return self.gene_length
 
     def _get_gene_bounds(self, position: int) -> tuple:
         """
@@ -386,13 +391,13 @@ class Individual:
         Mutate a permutation by changing the order of its genes.
 
         Two different positions are selected at random. Then, depending on the
-        mutation of the configuration:
+        attribute mutation_type, which is the one of the configuration by default:
 
         - 'swap': The genes in both positions are exchanged
         - 'insertion': The gene in one position is moved to the other
         - 'inversion': The order of the genes between both positions is reversed
         """
-        method = self.config.mutation.type
+        method = self.mutation_type
         origin, target = generator.sample(range(self.gene_length), 2)
         first, last = min(origin, target), max(origin, target)
 

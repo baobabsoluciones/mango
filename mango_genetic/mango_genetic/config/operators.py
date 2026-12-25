@@ -1,11 +1,26 @@
 from pathlib import Path
-from typing import Callable, ClassVar, FrozenSet, Literal, Optional, Union
+from typing import Callable, ClassVar, FrozenSet, Literal, Optional, Tuple, Union
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 ALL_ENCODINGS = frozenset(["real", "integer", "binary", "permutation"])
 ONLY_REAL = frozenset(["real"])
 ONLY_PERMUTATION = frozenset(["permutation"])
+
+
+def _check_different(value: Tuple[str, ...]) -> Tuple[str, ...]:
+    """
+    Check that there are no repeated names.
+
+    :param value: Names given by the user
+    :type value: Tuple[str, ...]
+    :return: The same names
+    :rtype: Tuple[str, ...]
+    :raises ValueError: If any of them is repeated
+    """
+    if len(set(value)) < len(value):
+        raise ValueError("operators can not have repeated names")
+    return value
 
 
 class Operator(BaseModel):
@@ -226,6 +241,47 @@ class PMX(Operator):
     type: Literal["pmx"] = "pmx"
 
 
+class UOBX(Operator):
+    """
+    Uniform order-based crossover: it preserves the relative order of the genes.
+    """
+
+    encodings: ClassVar[FrozenSet[str]] = ONLY_PERMUTATION
+    min_length: ClassVar[int] = 2
+
+    type: Literal["uobx"] = "uobx"
+
+
+class EdgeRecombination(Operator):
+    """
+    Edge recombination: almost all the neighbours are the ones of one of the parents.
+    """
+
+    encodings: ClassVar[FrozenSet[str]] = ONLY_PERMUTATION
+    min_length: ClassVar[int] = 2
+
+    type: Literal["edge-recombination"] = "edge-recombination"
+
+
+class AutoCrossover(Operator):
+    """
+    Several crossovers for permutations, using more often the ones that work better.
+
+    :param operators: Names of the crossovers
+    :type operators: Sequence[str]
+    """
+
+    encodings: ClassVar[FrozenSet[str]] = ONLY_PERMUTATION
+    min_length: ClassVar[int] = 2
+
+    type: Literal["auto"] = "auto"
+    operators: Tuple[Literal["ox", "pmx", "uobx", "edge-recombination"], ...] = Field(
+        ("ox", "pmx", "uobx", "edge-recombination"), min_length=2
+    )
+
+    _check_operators = field_validator("operators")(_check_different)
+
+
 class CustomCrossover(Operator):
     """
     Crossover defined by the user.
@@ -340,6 +396,25 @@ class Inversion(Mutation):
     min_length: ClassVar[int] = 2
 
     type: Literal["inversion"] = "inversion"
+
+
+class AutoMutation(Mutation):
+    """
+    Several mutations for permutations, using more often the ones that work better.
+
+    :param operators: Names of the mutations
+    :type operators: Sequence[str]
+    """
+
+    encodings: ClassVar[FrozenSet[str]] = ONLY_PERMUTATION
+    min_length: ClassVar[int] = 2
+
+    type: Literal["auto"] = "auto"
+    operators: Tuple[Literal["swap", "insertion", "inversion"], ...] = Field(
+        ("swap", "insertion", "inversion"), min_length=2
+    )
+
+    _check_operators = field_validator("operators")(_check_different)
 
 
 class CustomMutation(Mutation):
