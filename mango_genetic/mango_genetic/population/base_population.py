@@ -375,13 +375,13 @@ class Population:
         max_value = self.config("gene_max_value")
         for i, genes in enumerate(solutions):
             genes = self._check_genes(f"Initial solution {i}", genes)
-            if self._encoding != "permutation" and not np.all(
-                (genes >= min_value) & (genes <= max_value)
-            ):
-                raise ValueError(
-                    f"Initial solution {i} has genes out of the bounds "
-                    f"[{min_value}, {max_value}]"
-                )
+            if self._encoding != "permutation":
+                is_out = (genes < min_value) | (genes > max_value)
+                if is_out.any():
+                    raise ValueError(
+                        f"Initial solution {i} has genes out of the bounds in the "
+                        f"positions {np.flatnonzero(is_out).tolist()}"
+                    )
             solutions[i] = genes
         return solutions
 

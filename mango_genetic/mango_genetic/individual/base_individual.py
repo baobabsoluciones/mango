@@ -68,8 +68,11 @@ class Individual:
             and self.max_bound is not None
             and self.min_bound is not None
         ):
-            value[np.greater(value, self.max_bound)] = self.max_bound
-            value[np.less(value, self.min_bound)] = self.min_bound
+            for bound, is_out in [
+                (self.max_bound, np.greater(value, self.max_bound)),
+                (self.min_bound, np.less(value, self.min_bound)),
+            ]:
+                value[is_out] = bound if np.ndim(bound) == 0 else bound[is_out]
         self._genes = value
         if self._genes is not None:
             self._hash = self.__hash__()
@@ -233,6 +236,8 @@ class Individual:
         type and configuration bounds. The generated genes are stored in the
         genes attribute.
 
+        The bounds can be different for each gene.
+
         Supported encoding types:
         - 'real': Continuous values between min_bound and max_bound
         - 'binary': Binary values (0 or 1)
@@ -252,9 +257,11 @@ class Individual:
             self.genes = generator.randint(0, 2, self.gene_length)
 
         elif self.encoding == "integer":
-            self.genes = generator.randint(
-                self.min_bound, self.max_bound + 1, self.gene_length
-            )
+            min_bound, max_bound = self.min_bound, self.max_bound
+            if np.ndim(min_bound) > 0 or np.ndim(max_bound) > 0:
+                min_bound = np.array(min_bound, dtype=int)
+                max_bound = np.array(max_bound, dtype=int)
+            self.genes = generator.randint(min_bound, max_bound + 1, self.gene_length)
 
         elif self.encoding == "permutation":
             self.genes = generator.permutation(self.gene_length)
@@ -301,15 +308,33 @@ class Individual:
                 )
             self._hash = self.__hash__()
 
+    def _get_gene_bounds(self, position: int) -> tuple:
+        """
+        Get the bounds of one gene.
+
+        :param position: Position of the gene
+        :type position: int
+        :return: Minimum and maximum value of the gene
+        :rtype: tuple
+        """
+        return tuple(
+            bound if np.ndim(bound) == 0 else bound[position]
+            for bound in (self.min_bound, self.max_bound)
+        )
+
     def _mutate_binary(self, generator):
         """
         Mutate a binary-encoded gene by flipping its value.
 
         Performs a simple bit flip mutation on a randomly selected gene position.
-        Changes 0 to 1 or 1 to 0.
+        Changes 0 to 1 or 1 to 0. A gene whose bounds only allow one of the values is
+        not changed.
         """
         gene_position = generator.randint(0, self.gene_length - 1)
-        self.genes[gene_position] = 1 - self.genes[gene_position]
+        value = 1 - self.genes[gene_position]
+        min_bound, max_bound = self._get_gene_bounds(gene_position)
+        if min_bound <= value <= max_bound:
+            self.genes[gene_position] = value
 
     def _mutate_integer(self, generator):
         """
@@ -319,9 +344,8 @@ class Individual:
         between the minimum and maximum bounds (inclusive).
         """
         gene_position = generator.randint(0, self.gene_length - 1)
-        self.genes[gene_position] = generator.randint(
-            int(self.min_bound), int(self.max_bound)
-        )
+        min_bound, max_bound = self._get_gene_bounds(gene_position)
+        self.genes[gene_position] = generator.randint(int(min_bound), int(max_bound))
 
     def _mutate_permutation(self, generator):
         """
@@ -354,7 +378,9 @@ class Individual:
         between the minimum and maximum bounds.
         """
         gene_position = generator.randint(0, self.gene_length - 1)
-        self.genes[gene_position] = generator.uniform(self.min_bound, self.max_bound)
+        self.genes[gene_position] = generator.uniform(
+            *self._get_gene_bounds(gene_position)
+        )
 
     def dominates(self, other):
         """

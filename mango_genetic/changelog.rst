@@ -10,6 +10,7 @@ Added
 -----
 - ``crossover``, ``mutation`` and ``repair`` arguments in ``Population`` to use functions defined by the user
 - ``local_search`` argument in ``Population`` to improve the best individuals of each generation, controlled with the parameters ``local_search_size`` and ``local_search_interval``
+- ``gene_min_value`` and ``gene_max_value`` can have a different value for each gene
 - ``permutation`` encoding, with the crossovers ``ox`` and ``pmx`` and the mutations ``swap``, ``insertion`` and ``inversion``
 - ``avoid_duplicates`` parameter to discard the offspring with the same genes as another individual
 - ``seed`` parameter to reproduce the results without using the global random generators
@@ -40,6 +41,7 @@ Changed
 - Optional parameters with an invalid value now raise a ``ValueError`` instead of being ignored
 - Selection and crossover are faster, between 3 and 7 times in runs with a cheap fitness function
 - An individual only keeps its parents until it becomes a parent itself, to not keep all its ancestors in memory. ``parents_idx`` is always available
+- A ``gene_min_value`` greater than ``gene_max_value`` now raises a ``ValueError``
 - ``tournament_size`` has to be between 1 and ``population_size``
 - ``offspring_size`` is now respected (it was ignored). If it is not set it is still equal to ``population_size``. With ``only-offspring`` replacement it can not be smaller than ``population_size``
 - An individual receives at most ``gene_length`` mutations per generation

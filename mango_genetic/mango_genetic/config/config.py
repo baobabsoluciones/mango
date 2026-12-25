@@ -1,5 +1,7 @@
 from configparser import ConfigParser
+from typing import Union
 
+import numpy as np
 from mango.config import BaseConfig, ConfigParameter
 
 from mango_genetic.const import (
@@ -10,6 +12,44 @@ from mango_genetic.const import (
     MUTATION_CONTROL_METHODS,
     PERMUTATION_MUTATION_METHODS,
 )
+
+
+class BoundParameter(ConfigParameter):
+    """
+    Parameter with a bound of the genes: one value, or a list with one for each gene.
+
+    :param name: Name of the parameter
+    :type name: str
+    """
+
+    def __init__(self, name: str):
+        super().__init__(name, float)
+
+    def parse(
+        self, section: str, config_parser: ConfigParser
+    ) -> Union[float, np.ndarray]:
+        """
+        Read the values of the parameter, separated by spaces or line breaks.
+
+        :param section: Section name in the configuration file
+        :type section: str
+        :param config_parser: Parser with the content of the file
+        :type config_parser: ConfigParser
+        :return: A number if there is only one value, or a read-only array
+        :rtype: Union[float, numpy.ndarray]
+        :raises ValueError: If any of the values is not a number
+        """
+        values = config_parser.get(section, self.name).split()
+        if len(values) <= 1:
+            return super().parse(section, config_parser)
+        try:
+            bounds = np.array([float(value) for value in values])
+        except ValueError as error:
+            raise ValueError(
+                f"The value for config parameter {self.name} is not valid. {error}"
+            ) from error
+        bounds.setflags(write=False)
+        return bounds
 
 
 class GeneticBaseConfig(BaseConfig):
@@ -63,8 +103,8 @@ class GeneticBaseConfig(BaseConfig):
         "individual": [
             ConfigParameter("encoding", str, validate=INDIVIDUAL_ENCODINGS),
             ConfigParameter("gene_length", int, default=0),
-            ConfigParameter("gene_min_value", float),
-            ConfigParameter("gene_max_value", float),
+            BoundParameter("gene_min_value"),
+            BoundParameter("gene_max_value"),
         ],
         "selection": [
             ConfigParameter("elitism_size", int, 20),
@@ -111,10 +151,12 @@ class GeneticBaseConfig(BaseConfig):
 
         Raises:
             ValueError: If a parameter without a default value, or an optional
-                parameter that is present in the file, has an invalid value
+                parameter that is present in the file, has an invalid value, or if the
+                bounds of the genes are not consistent
         """
         super().__init__(filename, self._get_params(filename))
         self._check_optional_params()
+        self._check_bounds()
 
     @staticmethod
     def _read_file(filename) -> ConfigParser:
@@ -171,3 +213,27 @@ class GeneticBaseConfig(BaseConfig):
             for param in params:
                 if not param.required and parser.has_option(section, param.name):
                     param.parse(section, parser)
+
+    def _check_bounds(self):
+        """
+        Check that the bounds of the genes are consistent.
+
+        :raises ValueError: If there is a list of bounds without one value for each
+            gene, or a minimum is greater than its maximum
+        """
+        if self("encoding") == "permutation":
+            return
+
+        gene_length = self("gene_length")
+        min_value, max_value = self("gene_min_value"), self("gene_max_value")
+        for name, bound in [
+            ("gene_min_value", min_value),
+            ("gene_max_value", max_value),
+        ]:
+            if np.ndim(bound) > 0 and len(bound) != gene_length:
+                raise ValueError(
+                    f"{name} has {len(bound)} values, but it should have one value or "
+                    f"gene_length ({gene_length})"
+                )
+        if np.any(np.greater(min_value, max_value)):
+            raise ValueError("gene_min_value can not be greater than gene_max_value")
