@@ -252,8 +252,19 @@ class TestPopulation(TestCase):
         np.testing.assert_allclose(population.selection_probs, 1 / 5)
 
     def test_diversity_stops_when_only_one_individual_is_different(self):
-        self.assertTrue(build_population([1, 1, 1, 2]).stop())
-        self.assertFalse(build_population([1, 1, 2, 3]).stop())
+        for genes, avoid_duplicates, expected in [
+            ([1, 1, 1, 1], False, True),
+            ([1, 1, 1, 2], False, True),
+            ([1, 1, 2, 3], False, False),
+            ([1, 1, 1, 2], True, False),
+        ]:
+            with self.subTest(genes=genes, avoid_duplicates=avoid_duplicates):
+                population = build_population(
+                    [5] * 4, avoid_duplicates=avoid_duplicates
+                )
+                for individual, value in zip(population.population, genes):
+                    individual.genes = np.full(10, float(value))
+                self.assertEqual(population.stop(), expected)
 
     def test_stagnation_is_counted_from_the_last_improvement(self):
         class ImprovesFiveGenerations:
@@ -263,7 +274,7 @@ class TestPopulation(TestCase):
                 self.calls += 1
                 return max(0, 5 - (self.calls - 1) // 20)
 
-        config = build_config(seed=1, max_stagnation=4, avoid_duplicates=True)
+        config = build_config(seed=1, max_stagnation=4, cache_size=0)
         population = Population(config, ImprovesFiveGenerations())
         population.run()
         self.assertEqual(population.stop_reason, "stagnation")

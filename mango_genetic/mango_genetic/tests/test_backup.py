@@ -28,7 +28,9 @@ class Killed:
             os._exit(3)
         return sphere(genes)
 
-config = build_config(seed=1, backup={"path": sys.argv[1], "interval": 3})
+config = build_config(
+    seed=1, cache_size=0, backup={"path": sys.argv[1], "interval": 3}
+)
 Population(config, Killed()).run()
 """
 
@@ -143,11 +145,29 @@ class TestResume(BackupTestCase):
             env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)},
         )
         self.assertEqual(result.returncode, 3)
-        config = build_config(seed=1)
+        config = build_config(seed=1, cache_size=0)
         resumed = Population.load(self.path, config, sphere)
         self.assertEqual(resumed.generation, 7)
         resumed.run()
-        self.assertEqual(get_state(resumed), get_state(self.run_population()))
+        expected = self.run_population(cache_size=0)
+        self.assertEqual(get_state(resumed), get_state(expected))
+
+    def test_first_population_without_time_to_be_evaluated(self):
+        for name, evaluator, changes in [
+            ("one objective", sphere, {}),
+            ("two objectives", two_objectives, {"objective": ("min", "min")}),
+        ]:
+            with self.subTest(name):
+                stopped = self.run_population(
+                    evaluator, time_limit=1e-9, backup=self.path, **changes
+                )
+                self.assertEqual(stopped.stop_reason, "time_limit")
+                config = build_config(seed=1, **changes)
+                resumed = Population.load(self.path, config, evaluator)
+                self.assertEqual(get_state(resumed), get_state(stopped))
+                resumed.run()
+                expected = self.run_population(evaluator, **changes)
+                self.assertEqual(get_state(resumed), get_state(expected))
 
     def test_continue_after_the_end(self):
         population = self.run_population(backup=self.path, max_generations=5)

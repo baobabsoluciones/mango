@@ -4,7 +4,9 @@ from unittest import TestCase
 
 import numpy as np
 
+from mango_genetic.config import LocalSearch
 from mango_genetic.population import Population
+from mango_genetic.shared.evaluation import FitnessEvaluator
 from mango_genetic.tests.test_operators import build_config, sphere
 
 CROSSOVERS = ["mask", "blend", "one-split", "two-split", "linear", "flat", "gaussian"]
@@ -16,6 +18,17 @@ def run_population(evaluator=sphere, initial_solutions=None, **changes):
     )
     population.run()
     return population
+
+
+def slow_sphere(genes):
+    time.sleep(0.01)
+    return sphere(genes)
+
+
+def fail_with_timeout(genes):
+    if genes[0] > 0:
+        raise TimeoutError("The service did not answer")
+    return sphere(genes)
 
 
 def get_genes(population):
@@ -100,12 +113,79 @@ class TestStopConditions(TestCase):
         population = run_population(seed=1, crossover="blend", time_limit=1e-9)
         self.assertEqual(population.stop_reason, "time_limit")
         fitness = [ind.fitness for ind in population.population]
-        self.assertEqual(population.best.fitness, min(fitness))
-        genes = get_genes(population)
+        self.assertEqual(fitness[1:], [None] * 19)
+        self.assertEqual(population.best.fitness, fitness[0])
+        self.assertEqual(population.history, [])
         population.config = build_config(seed=1, crossover="blend")
         population.continue_running(0)
         self.assertEqual(population.stop_reason, "max_generations")
-        self.assertLess(population.best.fitness, min(map(sphere, genes)))
+        expected = run_population(seed=1, crossover="blend")
+        np.testing.assert_array_equal(get_genes(population), get_genes(expected))
+
+    def test_time_limit_in_the_middle_of_a_generation(self):
+        for replacement in ["elitist", "random", "only-offspring"]:
+            with self.subTest(replacement=replacement):
+                calls = []
+
+                def slow_after_the_first_population(genes):
+                    calls.append(1)
+                    if len(calls) > 20:
+                        time.sleep(0.02)
+                    return sphere(genes)
+
+                population = run_population(
+                    slow_after_the_first_population,
+                    seed=1,
+                    crossover="blend",
+                    replacement=replacement,
+                    offspring_size=1000,
+                    time_limit=0.5,
+                )
+                self.assertEqual(population.stop_reason, "time_limit")
+                self.assertEqual(population.generation, 2)
+                self.assertTrue(20 < len(calls) < 1020)
+                self.assertEqual(population.history[-1]["evaluations"], len(calls))
+                self.assertEqual(len(population.population), 20)
+                self.assertEqual(len(population.offspring), 0)
+                for ind in population.population:
+                    self.assertEqual(ind.fitness, sphere(ind.genes))
+
+    def test_deadline_with_several_processes(self):
+        genes = [np.full(3, float(i)) for i in range(400)]
+        with FitnessEvaluator(slow_sphere, workers=2) as evaluate:
+            self.assertNotIn(None, evaluate(genes[:8]))
+            results = evaluate(genes, time.monotonic() + 0.3)
+        self.assertEqual(len(results), 400)
+        self.assertEqual(results[0], (0, 0))
+        self.assertIsNone(results[-1])
+        for solution, result in zip(genes, results):
+            if result is not None:
+                self.assertEqual(result, (sphere(solution), 0))
+
+    def test_time_limit_with_local_search(self):
+        def improve(genes):
+            time.sleep(0.05)
+            return genes / 2
+
+        population = run_population(
+            seed=1,
+            time_limit=0.2,
+            local_search=LocalSearch(function=improve, size=20),
+        )
+        self.assertEqual(population.stop_reason, "time_limit")
+        self.assertLess(population.history[-1]["elapsed_time"], 0.8)
+        self.assertLess(population.history[-1]["evaluations"], 40)
+
+    def test_error_of_the_evaluator_is_not_hidden_by_the_time_limit(self):
+        for workers in [1, 2]:
+            with self.subTest(workers=workers):
+                self.assertRaises(
+                    TimeoutError,
+                    run_population,
+                    fail_with_timeout,
+                    time_limit=60,
+                    workers=workers,
+                )
 
     def test_stagnation(self):
         optimum = np.zeros(10)
@@ -123,11 +203,6 @@ class TestStopConditions(TestCase):
                 self.assertEqual(population.generation, 5)
                 population.continue_running(1)
                 self.assertEqual(population.generation, 9)
-
-    def test_convergence_does_not_raise(self):
-        population = run_population(lambda genes: 1.0, seed=1)
-        self.assertEqual(population.stop_reason, "diversity")
-        self.assertEqual(population.best.fitness, 1)
 
     def test_convergence_of_the_genes_does_not_raise(self):
         solutions = np.zeros((20, 10))

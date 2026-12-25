@@ -85,7 +85,7 @@ After running, :attr:`history` has a dictionary for each generation, with the fi
     history = pd.DataFrame(population.history)
     history.plot(x="generation", y=["best_fitness", "mean_fitness"])
 
-It is useful to adjust the parameters. If the diversity falls very soon, the population has converged too early: try a higher mutation rate, a bigger population or ``avoid_duplicates``. If the best fitness has not improved for a long time, use ``max_stagnation`` to stop before.
+It is useful to adjust the parameters. If the diversity falls very soon, the population has converged too early: try a higher mutation rate or a bigger population. If the best fitness has not improved for a long time, use ``max_stagnation`` to stop before.
 
 The meaning of each value is in the documentation of :class:`Population<mango_genetic.population.Population>`.
 
@@ -176,7 +176,6 @@ There are some things to take into account when using several objectives:
 - With the ``real`` encoding, the original algorithm uses the ``sbx`` crossover and the ``polynomial`` mutation.
 - It works better with two or three objectives. With more, almost no solution dominates another and the search loses direction.
 - The attribute ``best`` is ``None``, and the parameters ``max_stagnation`` and ``adapt_every`` and the ``roulette`` selection can not be used.
-- With encodings that are not ``real``, it is recommended to use ``avoid_duplicates=True``.
 - Constraints work in the same way: a feasible solution dominates any infeasible one. A ``local_search`` only replaces a solution if the new one dominates it.
 - :meth:`calculate_fitness_batch<mango_genetic.problem.Problem.calculate_fitness_batch>` has to return a matrix with one solution in each row and one objective in each column.
 
@@ -301,13 +300,14 @@ It is applied to the best individuals of the first population and to the best ch
 There are some things to take into account when using a local search:
 
 - It is usually the slowest part, so start with few individuals. With the parameter ``workers`` the individuals are improved in several processes, with the same requirements as the evaluation.
-- Different individuals can end up in the same solution, so it is recommended to use ``avoid_duplicates=True``.
 - If there is a ``repair`` function, it is also applied to the result.
 
 Faster evaluation
 =================
 
 Most of the time of a genetic algorithm is usually spent calculating the fitness. There are two ways to make it faster, which can be combined.
+
+Besides, the fitness of the last solutions is remembered, so the same solution is not evaluated twice. It is common with discrete genes: in some tests, between 14% and 49% of the solutions were repeated. The parameter ``cache_size`` is the number of solutions, 10000 by default. As the fitness has to depend only on the genes, use ``cache_size=0`` if it is random.
 
 **Evaluate all the solutions at once.** If the fitness can be calculated with array operations, implement :meth:`calculate_fitness_batch<mango_genetic.problem.Problem.calculate_fitness_batch>`. It receives a matrix with one solution in each row and returns one value for each of them:
 

@@ -49,8 +49,8 @@ Avoiding duplicates
 
 With binary, integer or permutation encodings it is common that a child has exactly the same genes as another individual. As good individuals are the ones that survive, the population can fill with copies of the best one and the algorithm stops too early because of the lack of diversity.
 
-If the parameter ``avoid_duplicates`` is true, the offspring with the same genes as an individual of the population, or as another child, are discarded before the replacement. It is recommended for those encodings, with ``elitist`` replacement in particular. Besides, having the same fitness no longer stops the algorithm, as the individuals are different. The algorithm usually runs for more generations, so it is convenient to set ``time_limit`` or ``max_stagnation``.
+To prevent it, the parameter ``avoid_duplicates`` is true by default: the offspring with the same genes as an individual of the population, or as another child, are discarded before the replacement. As the individuals are always different, the algorithm does not stop because of the lack of diversity, so it is convenient to set ``max_stagnation`` or ``time_limit``.
 
-It can not be used with the offspring replacement, as there may not be enough different children to complete the population.
+It is not used with the offspring replacement, as there may not be enough different children to complete the population.
 
 It is implemented on the :meth:`discard_duplicates<mango_genetic.population.Population._discard_duplicates>` method.

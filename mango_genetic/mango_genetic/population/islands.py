@@ -206,8 +206,6 @@ class Islands:
         :return: Different individuals sorted by their fitness, empty before running
         :rtype: numpy.ndarray
         """
-        if self.generation == 0 and not self.history:
-            return np.array([], dtype=Individual)
         everyone = np.concatenate([island.population for island in self.populations])
         return self.populations[0]._get_front(everyone)
 
@@ -283,7 +281,7 @@ class Islands:
         futures = []
         for population, solutions in zip(self.populations, self._solutions):
             saved = None
-            if population._is_started:
+            if len(population.population) > 0:
                 state, arrays = population._get_state()
                 saved = {**state, "history": []}, arrays
             futures.append(

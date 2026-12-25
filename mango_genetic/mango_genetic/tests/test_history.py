@@ -46,7 +46,7 @@ def get_column(population, name):
 
 class TestHistory(TestCase):
     def test_there_is_a_record_for_each_generation(self):
-        population = run_population(max_generations=5)
+        population = run_population(max_generations=5, crossover="blend")
         self.assertEqual(get_column(population, "generation"), [0, 1, 2, 3, 4, 5])
         self.assertEqual(
             get_column(population, "evaluations"), [20, 40, 60, 80, 100, 120]

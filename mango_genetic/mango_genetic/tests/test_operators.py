@@ -279,8 +279,9 @@ class TestAvoidDuplicates(SeededTestCase):
                     self.assertEqual(genes.shape, (20, 10))
                     self.assertEqual(len(np.unique(genes, axis=0)), 20)
 
-    def test_duplicates_are_kept_by_default(self):
-        population = Population(build_config(max_generations=100), sphere)
+    def test_duplicates_can_be_kept(self):
+        config = build_config(max_generations=100, avoid_duplicates=False)
+        population = Population(config, sphere)
         population.run()
         genes = np.array([ind.genes for ind in population.population])
         self.assertLess(len(np.unique(genes, axis=0)), 20)
@@ -297,15 +298,12 @@ class TestAvoidDuplicates(SeededTestCase):
         self.assertEqual([ind.idx for ind in population.population], before)
 
     def test_equal_fitness_does_not_stop_the_run(self):
-        for avoid_duplicates, reason in [
-            (False, "diversity"),
-            (True, "max_generations"),
-        ]:
+        for avoid_duplicates in [False, True]:
             with self.subTest(avoid_duplicates=avoid_duplicates):
                 config = build_config(avoid_duplicates=avoid_duplicates)
                 population = Population(config, lambda genes: 1.0)
                 population.run()
-                self.assertEqual(population.stop_reason, reason)
+                self.assertEqual(population.stop_reason, "max_generations")
 
     def test_only_offspring_is_rejected(self):
         self.assertRaises(
