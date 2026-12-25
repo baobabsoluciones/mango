@@ -144,9 +144,19 @@ class Population:
         """
         if len(self.population) == 0 or self.population[0].fitness is None:
             return np.array([], dtype=Individual)
+        return self._get_front(self.population)
 
-        fronts = get_fronts(*self._get_objectives(self.population))
-        different = {ind.genes.tobytes(): ind for ind in self.population[fronts == 0]}
+    def _get_front(self, population: np.ndarray) -> np.ndarray:
+        """
+        Get the individuals of an array that are not dominated by any other.
+
+        :param population: Array of evaluated individuals
+        :type population: numpy.ndarray
+        :return: Different individuals, sorted by their fitness
+        :rtype: numpy.ndarray
+        """
+        fronts = get_fronts(*self._get_objectives(population))
+        different = {ind.genes.tobytes(): ind for ind in population[fronts == 0]}
         front = sorted(different.values(), key=self.extract_fitness)
         return np.array(front, dtype=Individual)
 
@@ -212,25 +222,31 @@ class Population:
         If the configuration has more than one worker, the processes that calculate
         the fitness are open during the whole run.
         """
+        log.info(
+            "Start in generation %d of %d, with %d individuals",
+            self.generation,
+            self.max_generations,
+            self.population_size,
+        )
+        self._advance()
+        if self.config.backup is not None:
+            self.save(self.config.backup.path)
+        state = self._describe(self.history[-1]) if self.history else ""
+        log.info("Stopped by %s. %s", self.stop_reason, state)
+
+    def _advance(self):
+        """
+        Evolve the population until it has to stop, measuring the time.
+        """
         with self._create_evaluator(self.config.workers) as fitness_evaluator:
             self._fitness_evaluator = fitness_evaluator
             self._start_time = monotonic()
-            log.info(
-                "Start in generation %d of %d, with %d individuals",
-                self.generation,
-                self.max_generations,
-                self.population_size,
-            )
             try:
                 self._evolve()
             finally:
                 self._fitness_evaluator = None
                 self._elapsed_time = self._get_elapsed_time()
                 self._start_time = None
-            if self.config.backup is not None:
-                self.save(self.config.backup.path)
-            state = self._describe(self.history[-1]) if self.history else ""
-            log.info("Stopped by %s. %s", self.stop_reason, state)
 
     def _create_evaluator(self, workers: int = 1) -> FitnessEvaluator:
         """
@@ -346,7 +362,15 @@ class Population:
         """
         if not self._is_started:
             raise ValueError("The algorithm has to be run before saving its state")
+        write_backup(path, *self._get_state())
 
+    def _get_state(self) -> tuple:
+        """
+        Get everything that is needed to continue later.
+
+        :return: Values that can be converted to JSON, and arrays of numbers
+        :rtype: tuple
+        """
         individuals = list(self.population)
         if self.best is not None:
             individuals.append(self.best)
@@ -371,7 +395,7 @@ class Population:
             "violation": np.array([ind.violation for ind in individuals], dtype=float),
             "idx": np.array([ind.idx for ind in individuals]),
         }
-        write_backup(path, state, arrays)
+        return state, arrays
 
     @classmethod
     def load(

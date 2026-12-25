@@ -32,6 +32,9 @@ Features
 **Several Objectives**
 - Pareto front of problems with two or more objectives, with NSGA-II
 
+**Islands**
+- Several populations that evolve in parallel and exchange individuals
+
 **Constraints**
 - Constraints separated from the fitness, without penalties to adjust
 

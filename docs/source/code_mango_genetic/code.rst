@@ -16,6 +16,10 @@ Here we have the code documentation for the main classes of the genetic algorith
     :private-members:
 
 
+.. autoclass:: mango_genetic.population.Islands
+    :members:
+
+
 .. autoclass:: mango_genetic.config.GeneticConfig
     :members: from_toml, is_multiobjective, number_of_children
 
