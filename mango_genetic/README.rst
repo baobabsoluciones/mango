@@ -34,7 +34,7 @@ Features
 - Pareto front of problems with two or more objectives, with NSGA-II, and its hypervolume to measure the progress
 
 **Islands**
-- Several populations that evolve in parallel and exchange individuals
+- Several populations that evolve in parallel and exchange individuals, with the same or different operators
 
 **Constraints**
 - Constraints separated from the fitness, without penalties to adjust
