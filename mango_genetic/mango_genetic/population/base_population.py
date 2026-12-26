@@ -595,10 +595,13 @@ class Population:
             raise ValueError("The algorithm has to be run before saving its state")
         write_backup(path, *self._get_state())
 
-    def _get_state(self) -> tuple:
+    def _get_state(self, is_packed: bool = False) -> tuple:
         """
         Get everything that is needed to continue later.
 
+        :param is_packed: If the state is only for another process, so the results of the
+            cache are together in some bytes, which is much faster
+        :type is_packed: bool
         :return: Values that can be converted to JSON, and arrays of numbers
         :rtype: tuple
         """
@@ -608,7 +611,7 @@ class Population:
         variation = self._coefficient_variation
         number = len(np.atleast_1d(self._optimization_objective))
         unknown = np.full(number, np.nan) if self._has_several_values else np.nan
-        cached = self._cache.items()
+        cached = [] if is_packed else self._cache.items()
         state = {
             "is_started": self._is_started,
             "compatibility": self._get_compatibility(),
@@ -636,6 +639,8 @@ class Population:
             "cache_data": self._compact([result[2] for _, result in cached]),
             "cache_violations": self._compact([result[3] for _, result in cached]),
         }
+        if is_packed:
+            state["cache"] = self._cache.pack()
         arrays = {
             "genes": np.array([ind.genes for ind in individuals]),
             "fitness": np.array(
@@ -790,6 +795,8 @@ class Population:
                 self._penalty.set_state(state["penalty"])
         for name, chooser in self._choosers.items():
             chooser.set_state(state["operators"].get(name))
+        if "cache" in state:
+            self._cache.unpack(state["cache"])
         cached = zip(
             arrays["cache_keys"],
             arrays["cache_fitness"],

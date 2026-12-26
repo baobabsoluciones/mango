@@ -1,3 +1,4 @@
+import pickle
 from hashlib import blake2b
 from typing import Any, Optional
 
@@ -20,7 +21,44 @@ class FitnessCache:
 
     def __init__(self, size: int):
         self._size = size
-        self._results = {}
+        self._unpacked = {}
+        self._packed = None
+
+    @property
+    def _results(self) -> dict:
+        """
+        Get the results, unpacking them if needed.
+
+        :return: Result of each key
+        :rtype: dict
+        """
+        if self._packed is not None:
+            self._unpacked = pickle.loads(self._packed)
+            self._packed = None
+        return self._unpacked
+
+    def pack(self) -> bytes:
+        """
+        Get all the results as bytes, to send them to another process.
+
+        :return: The results, which can be used with unpack
+        :rtype: bytes
+        """
+        if self._packed is not None:
+            return self._packed
+        return pickle.dumps(self._unpacked, pickle.HIGHEST_PROTOCOL)
+
+    def unpack(self, packed: bytes):
+        """
+        Replace all the results with the ones of another process.
+
+        The bytes are not read until a result is needed, so a process that only sends
+        them to another one does not waste time.
+
+        :param packed: Result of pack
+        :type packed: bytes
+        """
+        self._packed = packed
 
     def __len__(self) -> int:
         return len(self._results)
@@ -71,7 +109,8 @@ class FitnessCache:
         """
         Forget all the solutions.
         """
-        self._results.clear()
+        self._packed = None
+        self._unpacked = {}
 
     def items(self) -> list:
         """
