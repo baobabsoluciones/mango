@@ -101,7 +101,7 @@ def _evolve_in_worker(
     if saved is not None:
         population._restore(*saved)
     _evolve_island(population, generations, deadline, evaluations)
-    return population._get_state()
+    return population._get_state(is_packed=True)
 
 
 class Islands:
@@ -598,7 +598,7 @@ class Islands:
         ):
             saved = None
             if len(population.population) > 0:
-                state, arrays = population._get_state()
+                state, arrays = population._get_state(is_packed=True)
                 saved = {**state, "history": []}, arrays
             futures.append(
                 executor.submit(
@@ -613,8 +613,9 @@ class Islands:
             )
         for population, future in zip(self.populations, futures):
             state, arrays = future.result()
-            state["history"] = population.history + state["history"]
-            population._restore(state, arrays)
+            history = population.history + state["history"]
+            population._restore({**state, "history": []}, arrays)
+            population.history = history
 
     def _count_evaluations(self) -> int:
         """

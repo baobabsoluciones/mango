@@ -1,7 +1,9 @@
 import tempfile
 import time
+from itertools import product
 from pathlib import Path
 from unittest import TestCase
+from unittest.mock import patch
 
 import numpy as np
 
@@ -51,6 +53,23 @@ def run_population(*args, **changes):
     return population
 
 
+def get_possible_children(genes, position, scale, number_of_best, archive=()):
+    """
+    Calculate all the children of a solution with one gene, without any bounds.
+
+    The first solutions have to be the best ones.
+    """
+    everyone = [*genes, *archive]
+    own = genes[position]
+    return {
+        own + scale * (genes[best] - own + genes[first] - everyone[second])
+        for best, first, second in product(
+            range(number_of_best), range(len(genes)), range(len(everyone))
+        )
+        if position not in (first, second) and first != second
+    }
+
+
 class TestDifferentialEvolution(TestCase):
     def setUp(self):
         self.random = RandomSource(0)
@@ -68,6 +87,86 @@ class TestDifferentialEvolution(TestCase):
             self.assertEqual(children.shape, (30, 4))
             self.assertTrue(((children >= -1) & (children <= 1)).all())
             self.assertTrue((children != self.genes).any(axis=1).all())
+
+    def test_children_are_the_expected_combinations(self):
+        genes = 4.0 ** np.arange(5)
+        archive = 4.0 ** np.arange(5, 7)
+        for best_share, number_of_best in [(0.01, 2), (0.6, 3)]:
+            with self.subTest(best_share=best_share):
+                config = LSHADE(best_share=best_share)
+                evolution = DifferentialEvolution(config, 1)
+                evolution._archive = archive[:, None]
+                found = [set() for _ in genes]
+                for _ in range(3000):
+                    children = evolution.create(
+                        genes[:, None], np.arange(5), (-1e9, 1e9), self.random
+                    )
+                    steps = (children[:, 0] - genes) / evolution._used[0]
+                    for values, step in zip(found, steps):
+                        values.add(round(step))
+                for i, values in enumerate(found):
+                    expected = get_possible_children(
+                        genes, i, 1, number_of_best, archive
+                    )
+                    self.assertEqual(values, {child - genes[i] for child in expected})
+
+    def test_children_out_of_bounds_are_between_the_bound_and_the_parent(self):
+        genes = np.array([1.0, 1.4, 2.6, 3.0])
+        evolution = DifferentialEvolution(LSHADE(), 1)
+        repaired = set()
+        for _ in range(300):
+            children = evolution.create(
+                genes[:, None], np.arange(4), (1, 3), self.random
+            )[:, 0]
+            for i, child in enumerate(children):
+                expected = set()
+                for value in get_possible_children(
+                    genes, i, evolution._used[0][i], number_of_best=2
+                ):
+                    if value < 1:
+                        value = (genes[i] + 1) / 2
+                        repaired.add((i, "lower"))
+                    elif value > 3:
+                        value = (genes[i] + 3) / 2
+                        repaired.add((i, "upper"))
+                    expected.add(value)
+                self.assertLess(min(abs(value - child) for value in expected), 1e-9)
+        self.assertGreater(len(repaired), 4)
+
+    def test_random_parameters(self):
+        evolution = DifferentialEvolution(LSHADE(), 1)
+        genes = np.zeros((5000, 1))
+        for center in [0.0, 0.5, 1.0]:
+            with self.subTest(center=center):
+                evolution._scales[:] = evolution._rates[:] = center
+                evolution.create(genes, np.arange(5000), self.bounds, self.random)
+                scales, rates = evolution._used
+                self.assertTrue(((scales > 0) & (scales <= 1)).all())
+                self.assertTrue(((rates >= 0) & (rates <= 1)).all())
+                if center == 0.5:
+                    below = 0.5 - np.arctan(5) / np.pi
+                    shares = below + (1 - below) * np.array([0.25, 0.5, 0.75])
+                    np.testing.assert_allclose(
+                        np.quantile(scales, [0.25, 0.5, 0.75]),
+                        0.5 + 0.1 * np.tan(np.pi * (shares - 0.5)),
+                        atol=0.02,
+                    )
+                    self.assertAlmostEqual(rates.std(), 0.1, delta=0.01)
+                else:
+                    self.assertAlmostEqual((rates == center).mean(), 0.5, delta=0.05)
+        self.assertAlmostEqual((scales == 1).mean(), 0.5, delta=0.05)
+
+    def test_infinite_improvements(self):
+        for finite, weights in [([], [1, 1]), ([2, 4], [0.5, 1, 1, 1])]:
+            with self.subTest(finite=finite):
+                evolution = DifferentialEvolution(LSHADE(), 4)
+                self.create(evolution)
+                scales, rates = (used[: len(weights)] for used in evolution._used)
+                improvements = np.zeros(30)
+                improvements[: len(weights)] = [*finite, np.inf, np.inf]
+                evolution.learn(improvements, self.genes, self.random)
+                expected = (weights * scales**2).sum() / (weights * scales).sum()
+                self.assertAlmostEqual(evolution._scales[0], expected)
 
     def test_children_of_equal_solutions(self):
         self.genes[:] = 0.5
@@ -100,6 +199,21 @@ class TestDifferentialEvolution(TestCase):
         self.assertTrue(np.isfinite(evolution._scales).all())
         self.assertEqual(evolution._position, 0)
 
+    def test_memory_positions(self):
+        evolution = DifferentialEvolution(LSHADE(memory_size=3), 4)
+        for position in [1, 2, 0, 1]:
+            self.create(evolution)
+            evolution.learn(np.ones(30), self.genes, self.random)
+            self.assertEqual(evolution._position, position)
+
+    def test_children_with_only_one_changed_gene(self):
+        evolution = DifferentialEvolution(LSHADE(memory_size=1), 4)
+        evolution._rates[:] = -10
+        children = self.create(evolution)
+        self.assertEqual(set((children != self.genes).sum(axis=1)), {1})
+        evolution.learn(np.ones(30), self.genes, self.random)
+        self.assertEqual(evolution._rates.tolist(), [0])
+
     def test_archive_size(self):
         evolution = DifferentialEvolution(LSHADE(archive_rate=0.5), 4)
         for _ in range(3):
@@ -109,6 +223,31 @@ class TestDifferentialEvolution(TestCase):
 
 
 class TestLSHADE(TestCase):
+    def test_improvements_of_the_children(self):
+        for objective, sign in [("min", 1), ("max", -1)]:
+            with self.subTest(objective=objective):
+                population = build_population(
+                    lambda x: sign * sphere(x), objective=objective, max_generations=5
+                )
+                learn = DifferentialEvolution.learn
+                received = []
+
+                def check(evolution, improvements, genes, random):
+                    expected = [
+                        max(sphere(parent.genes) - sphere(child.genes), 0)
+                        for parent, child in zip(
+                            population.population, population.offspring
+                        )
+                    ]
+                    np.testing.assert_allclose(improvements, expected)
+                    received.append(np.count_nonzero(improvements))
+                    learn(evolution, improvements, genes, random)
+
+                with patch.object(DifferentialEvolution, "learn", check):
+                    population.run()
+                self.assertEqual(len(received), 5)
+                self.assertTrue(all(received))
+
     def test_optimum_is_found(self):
         for evaluator in [sphere, rotated_ellipsoid]:
             with self.subTest(evaluator=evaluator.__name__):

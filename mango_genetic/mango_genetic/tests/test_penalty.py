@@ -8,7 +8,7 @@ import numpy as np
 from mango_genetic.config import LSHADE, AdaptivePenalty, GeneticConfig, Real
 from mango_genetic.individual import Individual
 from mango_genetic.population import Islands, Population
-from mango_genetic.shared.penalty import Penalty
+from mango_genetic.shared.penalty import MAX_CHANGE, Penalty
 from mango_genetic.tests.test_backup import get_state
 from mango_genetic.tests.test_constraints import (
     CAPACITY,
@@ -50,6 +50,22 @@ def build_population(problem=None, **changes):
 
 
 class TestPenalty(TestCase):
+    def test_first_weight_with_one_fitness(self):
+        for fitness, violation in [([5], [4]), ([5, 5], [0, 4]), ([5, np.inf], [4, 1])]:
+            with self.subTest(fitness=fitness):
+                penalty = Penalty(AdaptivePenalty())
+                penalty.start(build_individuals(fitness, violation))
+                self.assertEqual(penalty.weight, 0.25)
+
+    def test_limits_of_the_weight(self):
+        for violation, limit in [(1, MAX_CHANGE), (0, 1 / MAX_CHANGE)]:
+            with self.subTest(violation=violation):
+                penalty = Penalty(AdaptivePenalty())
+                penalty.start(build_individuals([5], [1]))
+                for _ in range(1000):
+                    penalty.adapt(build_individuals([5], [violation]))
+                self.assertEqual(penalty.weight, limit)
+
     def test_first_weight(self):
         penalty = Penalty(AdaptivePenalty())
         penalty.start(build_individuals([1, 5], [0, 0]))

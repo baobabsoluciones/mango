@@ -280,3 +280,45 @@ class TestData(TestCase):
                 self.check([islands.best])
                 for population in islands.populations:
                     self.check(population.population)
+
+
+class TestStopLimits(TestCase):
+    def test_target_fitness_is_reached_when_it_is_equal(self):
+        for objective, target in [("max", 5.0), ("min", 0.0)]:
+            with self.subTest(objective=objective):
+                population = run_population(
+                    encoding="binary",
+                    crossover="mask",
+                    length=5,
+                    objective=objective,
+                    target_fitness=target,
+                )
+                self.assertEqual(population.stop_reason, "target_fitness")
+                self.assertEqual(population.best.fitness, target)
+
+    def test_diversity_with_one_or_two_different_individuals(self):
+        for number, expected in [(1, True), (2, False)]:
+            with self.subTest(number=number):
+                genes = np.zeros((20, 10))
+                genes[:number] = np.arange(1, number + 1)[:, None]
+                config = build_config(seed=1, avoid_duplicates=False, max_generations=0)
+                population = Population(config, sphere, genes)
+                population.run()
+                self.assertIs(population.stop(), expected)
+
+    def test_data_of_known_solutions_after_resuming(self):
+        for evaluator in [
+            lambda x: Evaluation(sphere(x), data=x.tolist()),
+            DataProblem(),
+        ]:
+            with self.subTest(evaluator=evaluator):
+                config = build_config(encoding="binary", length=6, seed=1)
+                population = Population(config, evaluator)
+                population.run()
+                with tempfile.TemporaryDirectory() as folder:
+                    path = Path(folder) / "backup.npz"
+                    population.save(path)
+                    resumed = Population.load(path, config, evaluator)
+                known = population._cache.items()
+                self.assertTrue(all(result[2] is not None for _, result in known))
+                self.assertEqual(resumed._cache.items(), known)

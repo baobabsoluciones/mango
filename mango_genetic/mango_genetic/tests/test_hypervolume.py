@@ -6,7 +6,7 @@ from unittest import TestCase
 import numpy as np
 
 from mango_genetic.population import Islands, Population
-from mango_genetic.shared.pareto import get_hypervolume
+from mango_genetic.shared.pareto import HypervolumeTracker, get_hypervolume
 from mango_genetic.tests.test_multiobjective import (
     BINARY,
     AtLeastThree,
@@ -92,6 +92,33 @@ class TestHypervolume(TestCase):
 
 
 class TestProgress(TestCase):
+    def test_progress_without_feasible_solutions(self):
+        tracker = HypervolumeTracker(build_config(objective=("min", "max")))
+        for hypervolume, violation, expected in [
+            (None, 5, True),
+            (None, 5, False),
+            (None, 3, True),
+            (None, 4, False),
+            (None, 3, False),
+            (0.0, 0, True),
+            (0.0, 0, False),
+            (1.0, 0, True),
+            (1.0, 0, False),
+            (0.5, 0, False),
+            (1.5, 0, True),
+        ]:
+            with self.subTest(hypervolume=hypervolume, violation=violation):
+                self.assertIs(tracker.is_better(hypervolume, violation), expected)
+
+    def test_reference_point_of_several_islands(self):
+        tracker = HypervolumeTracker(build_config(objective=("min", "max")))
+        tracker.join_reference_points([None])
+        self.assertIsNone(tracker.reference_point)
+        tracker.join_reference_points([(1.0, 5.0), None, (3.0, 7.0)])
+        self.assertEqual(tracker.reference_point, (3.0, 5.0))
+        tracker.join_reference_points([(9.0, 1.0)])
+        self.assertEqual(tracker.reference_point, (3.0, 5.0))
+
     def test_hypervolume_of_a_known_front(self):
         population = run_population(
             CostAndQuality(), reference_point=(80, -10), **BINARY

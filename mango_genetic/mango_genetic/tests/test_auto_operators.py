@@ -113,6 +113,13 @@ class TestAutoOperators(TestCase):
         used = {ind.crossover_type for ind in population.population}
         self.assertLessEqual(used, {"ox", "uobx", None})
 
+    def test_children_without_mutation_do_not_count(self):
+        population = run_population(mutation=AutoMutation(rate=0))
+        shares = population.history[-1]["mutation_shares"]
+        self.assertEqual(len(set(shares.values())), 1)
+        shares = population.history[-1]["crossover_shares"]
+        self.assertGreater(len(set(shares.values())), 1)
+
     def test_same_result_when_maximizing(self):
         first = run_population()
         second = run_population(lambda x: -route_length(x), objective="max")
