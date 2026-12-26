@@ -1,3 +1,4 @@
+import pickle
 import tempfile
 from pathlib import Path
 from unittest import TestCase
@@ -47,6 +48,28 @@ def get_result(population):
 
 
 class TestFitnessCache(TestCase):
+    def test_results_are_packed_for_other_processes(self):
+        cache = FitnessCache(3)
+        for value in range(4):
+            cache.add(bytes([value]), (value, 0.0, {"value": value}, None))
+        packed = cache.pack()
+        for times in range(1, 3):
+            with self.subTest(times=times):
+                other = FitnessCache(3)
+                other.add(b"other", (9, 0.0, None, None))
+                for _ in range(times):
+                    other.unpack(packed)
+                    packed = other.pack()
+                self.assertEqual(other.items(), cache.items())
+                self.assertEqual(len(other), 3)
+                other.add(bytes([5]), (5, 0.0, None, None))
+                self.assertIsNone(other.get(bytes([1])))
+                self.assertEqual(other.get(bytes([2])), (2, 0.0, {"value": 2}, None))
+        other.unpack(packed)
+        other.clear()
+        self.assertEqual(other.items(), [])
+        self.assertEqual(pickle.loads(other.pack()), {})
+
     def test_the_oldest_solution_is_forgotten(self):
         cache = FitnessCache(2)
         cache.add(b"a", 1)

@@ -156,6 +156,12 @@ class TestRaise(TestCase):
         self.assertLess(time.monotonic() - start, 30)
         self.assertTrue(is_wrong(population.last_failure["genes"]))
 
+    def test_the_main_process_sleeps_until_the_timeout(self):
+        population = build_population(hang, evaluation_timeout=1.5)
+        start = time.process_time()
+        self.assertRaises(TimeoutError, population.run)
+        self.assertLess(time.process_time() - start, 0.75)
+
     def test_nan_of_several_objectives(self):
         population = build_population(two_objectives, objective=("min", "min"))
         self.assertRaises(ValueError, population.run)
@@ -247,6 +253,45 @@ class TestDiscard(TestCase):
         with self.assertRaises(ZeroDivisionError):
             self.run_population(evaluate, max_generations=100)
         self.assertLess(len(calls), 90)
+
+    def test_number_of_failures_in_a_row(self):
+        for wrong, expected in [(20, 40), (19, None)]:
+            with self.subTest(wrong=wrong):
+                calls = []
+
+                def evaluate(genes):
+                    calls.append(1)
+                    is_failure = len(calls) > 20 and len(calls) % (wrong + 1) != 0
+                    return always_fail(genes) if is_failure else sphere(genes)
+
+                if expected is None:
+                    population = self.run_population(evaluate, max_generations=10)
+                    self.assertEqual(population.stop_reason, "max_generations")
+                    self.assertGreater(population.history[-1]["failures"], 100)
+                    continue
+                calls.append(1)
+                with self.assertRaises(ZeroDivisionError):
+                    self.run_population(evaluate, max_generations=10)
+                self.assertEqual(len(calls), 41)
+
+    def test_fitness_of_the_wrong_solutions(self):
+        for objective, expected in [
+            ("min", np.inf),
+            ("max", -np.inf),
+            (("min", "max"), (np.inf, -np.inf)),
+        ]:
+            with self.subTest(objective=objective):
+                evaluator = return_nan if isinstance(objective, str) else two_objectives
+                population = self.run_population(
+                    evaluator,
+                    objective=objective,
+                    max_generations=0,
+                    population_size=60,
+                )
+                wrong = [ind for ind in population.population if is_wrong(ind.genes)]
+                self.assertGreater(len(wrong), 0)
+                for ind in wrong:
+                    self.assertEqual((ind.fitness, ind.violation), (expected, np.inf))
 
     def test_wrong_number_of_values_is_always_an_error(self):
         population = build_population(lambda genes: (1, 2), on_error="discard")

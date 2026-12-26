@@ -6,12 +6,16 @@ from unittest import TestCase
 import numpy as np
 
 from mango_genetic.config import (
+    LSHADE,
     OX,
     SBX,
+    AdaptivePenalty,
     Binary,
     Blend,
+    Categorical,
     CustomCrossover,
     CustomMutation,
+    Diversity,
     Elitism,
     Flip,
     Gaussian,
@@ -20,6 +24,7 @@ from mango_genetic.config import (
     Inversion,
     LocalSearch,
     Mask,
+    Mixed,
     OneSplit,
     Permutation,
     Polynomial,
@@ -317,3 +322,72 @@ class TestToml(TestCase):
                 self.assertRaises(ValueError, GeneticConfig.from_toml, self.path)
         missing = self.path.with_name("other.toml")
         self.assertRaises(FileNotFoundError, GeneticConfig.from_toml, missing)
+
+
+class TestLimits(TestCase):
+    def test_lowest_values_are_allowed(self):
+        for encoding in [
+            Permutation(length=1),
+            Categorical(length=1, options=["a", "b"]),
+            Mixed(parts={"one": Real(length=1, lower=0, upper=1)}),
+        ]:
+            with self.subTest(encoding=encoding.type):
+                self.assertEqual(encoding.length, 1)
+        evolution = LSHADE(
+            final_population_size=4, best_share=1, memory_size=1, archive_rate=0
+        )
+        config = GeneticConfig(
+            objective="min", encoding=REAL, algorithm=evolution, population_size=4
+        )
+        self.assertEqual(config.population_size, 4)
+        AdaptivePenalty(feasible_share=(0, 1))
+
+    def test_options_of_different_types(self):
+        encoding = Categorical(length=2, options=["a", 1, 2.5])
+        decoded = encoding.decode([1, 0]).tolist()
+        self.assertEqual(decoded, [1, "a"])
+        self.assertIsInstance(decoded[0], int)
+
+    def test_size_of_l_shade_depends_on_the_length(self):
+        for length in [1, 7]:
+            for encoding in [
+                Real(length=length, lower=0, upper=1),
+                {"type": "real", "length": length, "lower": 0, "upper": 1},
+            ]:
+                config = GeneticConfig(
+                    objective="min", encoding=encoding, algorithm="l-shade"
+                )
+                self.assertEqual(config.population_size, 18 * length)
+        for length in [0, "many", None]:
+            with self.subTest(length=length):
+                encoding = {"type": "real", "length": length, "lower": 0, "upper": 1}
+                with self.assertRaises(ValueError) as context:
+                    GeneticConfig(
+                        objective="min", encoding=encoding, algorithm="l-shade"
+                    )
+                self.assertIn("length", str(context.exception))
+
+    def test_infinite_target_is_rejected(self):
+        for target in [np.inf, -np.inf, np.nan]:
+            with self.subTest(target=target):
+                with self.assertRaises(ValueError):
+                    GeneticConfig(
+                        objective="min",
+                        encoding=REAL,
+                        crossover="blend",
+                        target_fitness=target,
+                    )
+
+    def test_configuration_can_not_change(self):
+        for one, name, value in [
+            (LSHADE(), "memory_size", 3),
+            (Diversity(), "elite", 3),
+            (AdaptivePenalty(), "feasible_share", (0, 1)),
+        ]:
+            with self.subTest(type=one.type):
+                with self.assertRaises(ValueError):
+                    setattr(one, name, value)
+        bounds = Mixed(parts={"one": REAL}).bounds
+        for bound in bounds:
+            with self.assertRaises(ValueError):
+                bound[0] = 3

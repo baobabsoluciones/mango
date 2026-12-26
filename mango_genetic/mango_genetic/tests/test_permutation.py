@@ -1,4 +1,5 @@
 from unittest import TestCase
+from unittest.mock import patch
 
 import numpy as np
 
@@ -20,6 +21,33 @@ def build_permutation_config(crossover="ox", **changes):
 
 
 class TestPermutation(TestCase):
+    def test_each_crossover_uses_its_function(self):
+        functions = {
+            "ox": "_ox_child",
+            "pmx": "_pmx_child",
+            "uobx": "_uobx_child",
+            "edge-recombination": "_edge_recombination_child",
+        }
+        for crossover, name in functions.items():
+            with self.subTest(crossover=crossover):
+                used = []
+
+                def record(name, function):
+                    def create(*args):
+                        used.append(name)
+                        return function(*args)
+
+                    return staticmethod(create)
+
+                spies = {
+                    other: record(other, getattr(Population, other))
+                    for other in functions.values()
+                }
+                with patch.multiple(Population, **spies):
+                    config = build_permutation_config(crossover, max_generations=2)
+                    Population(config, distance_to_sorted).run()
+                self.assertEqual(set(used), {name})
+
     def assert_permutations(self, individuals, gene_length):
         for individual in individuals:
             np.testing.assert_array_equal(

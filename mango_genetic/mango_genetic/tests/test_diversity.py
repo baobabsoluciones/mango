@@ -53,6 +53,20 @@ class TestDistances(TestCase):
         genes.append([0, 2, 4, 1, 3])
         self.check(Permutation(length=5), genes, [0, 0, 0.4, 1], "edges")
 
+    def test_lower_bound_is_not_zero(self):
+        self.check(
+            Integer(length=2, lower=[-2, 6], upper=[2, 10]),
+            [[-2, 6], [2, 10], [0, 7]],
+            [1, 3 / 8],
+        )
+        mixed = Mixed(
+            parts={
+                "size": Real(length=1, lower=2, upper=6),
+                "color": Categorical(length=1, options=["a", "b", "c"]),
+            }
+        )
+        self.check(mixed, [[3, 0], [5, 0], [5, 2]], [1 / 4, 3 / 4])
+
     def test_edges_of_short_permutations(self):
         genes = [[0, 1], [1, 0]]
         self.check(Permutation(length=2), genes, [0], "edges")

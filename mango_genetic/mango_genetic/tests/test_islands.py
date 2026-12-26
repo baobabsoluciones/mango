@@ -9,7 +9,7 @@ import numpy as np
 
 from mango_genetic.config import Backup, Blend, Uniform
 from mango_genetic.population import Islands, Population
-from mango_genetic.problem import Problem
+from mango_genetic.problem import Evaluation, Problem
 from mango_genetic.tests.test_backup import get_state
 from mango_genetic.tests.test_operators import build_config, sphere
 
@@ -29,6 +29,10 @@ class ProcessId(Problem):
 
 def two_objectives(genes):
     return sphere(genes), sphere(genes - 1)
+
+
+def with_data(genes):
+    return Evaluation(sphere(genes), data=genes.tolist())
 
 
 def slow_sphere(genes):
@@ -229,6 +233,25 @@ class TestDifferentIslands(TestCase):
         np.testing.assert_allclose(genes[2], np.arange(2, 26, 3) / 10)
 
 
+class TestIslandsCache(TestCase):
+    def test_known_solutions_are_the_same_in_any_process(self):
+        results = []
+        for workers in [1, 2]:
+            islands = run_islands(
+                with_data, encoding="binary", length=6, cache_size=40, workers=workers
+            )
+            results.append([island._cache.items() for island in islands.populations])
+            self.assertEqual({len(items) for items in results[-1]}, {40})
+        self.assertEqual(*results)
+
+    def test_solutions_are_not_evaluated_again_after_the_exchange(self):
+        islands = run_islands(
+            encoding="binary", length=6, max_generations=100, workers=2
+        )
+        for island in islands.populations:
+            self.assertLessEqual(island.history[-1]["evaluations"], 2**6)
+
+
 class TestIslandsBackup(TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -286,6 +309,24 @@ class TestIslandsBackup(TestCase):
                 resumed.run()
                 self.assert_same_state(resumed, expected)
 
+    def test_nothing_to_save_before_running(self):
+        self.assertRaises(ValueError, build_islands().save, self.path)
+
+    def test_stagnation_continues_after_resuming(self):
+        def stop(islands):
+            if islands.generation == 15:
+                islands.save(self.path)
+
+        params = {"max_stagnation": 20, "max_generations": 1000, "crossover": "blend"}
+        expected = run_islands(solutions=[[0] * 10], on_generation=stop, **params)
+        self.assertEqual(expected.generation, 25)
+        resumed = Islands.load(self.path, build_config(seed=1, **params), sphere)
+        resumed.run()
+        self.assertEqual(resumed.stop_reason, "stagnation")
+        self.assertEqual(resumed.generation, 25)
+        resumed.continue_running(100)
+        self.assertEqual(resumed.generation, 45)
+
     def test_save_before_the_exchange(self):
         def save(islands):
             if islands.generation == generation:
@@ -316,7 +357,12 @@ class TestIslandsBackup(TestCase):
                 saved.append(self.generation)
                 super().save(path)
 
-        for interval, expected in [(1, [5, 10, 15, 20]), (8, [10, 20]), (50, [20])]:
+        for interval, expected in [
+            (1, [5, 10, 15, 20]),
+            (8, [10, 20]),
+            (10, [10, 20]),
+            (50, [20]),
+        ]:
             with self.subTest(interval=interval):
                 saved.clear()
                 backup = Backup(path=self.path, interval=interval)
@@ -371,6 +417,37 @@ class TestIslandsRun(TestCase):
                 self.assertGreaterEqual(time.monotonic() - start, 0.45)
                 self.assertLess(time.monotonic() - start, 10)
                 self.assertEqual(islands.best.fitness, sphere(islands.best.genes))
+
+    def test_time_limit_inside_an_interval(self):
+        for workers in [1, 2]:
+            with self.subTest(workers=workers):
+                islands = run_islands(
+                    slow_sphere,
+                    time_limit=0.5,
+                    interval=1000,
+                    max_generations=1000,
+                    workers=workers,
+                )
+                self.assertEqual(islands.stop_reason, "time_limit")
+                self.assertLess(islands.history[-1]["evaluations"], 3 * 600)
+
+    def test_elapsed_time(self):
+        start = time.monotonic()
+        islands = run_islands(slow_sphere)
+        first = islands.history[-1]["elapsed_time"]
+        self.assertGreater(first, 0.001 * islands.history[-1]["evaluations"] * 0.9)
+        islands.continue_running(5)
+        self.assertGreater(islands.history[-1]["elapsed_time"], first)
+        total = time.monotonic() - start
+        self.assertLess(islands.history[-1]["elapsed_time"], total)
+
+    def test_default_values_and_limits(self):
+        islands = Islands(build_config(), sphere)
+        self.assertEqual(len(islands.populations), 4)
+        self.assertEqual((islands.interval, islands.migrants), (10, 1))
+        self.assertEqual(len(build_islands(number=2, migrants=10).populations), 2)
+        islands = run_islands(number=3, max_evaluations=3)
+        self.assertEqual(islands.history[-1]["evaluations"], 3)
 
     def test_stagnation(self):
         islands = run_islands(
